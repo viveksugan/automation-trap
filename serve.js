@@ -7,6 +7,8 @@ const FILES = {
   "/index.html": ["index.html", "text/html"],
   "/app.js": ["app.js", "text/javascript"],
   "/worker.js": ["worker.js", "text/javascript"],
+  "/analysis.js": ["analysis.js", "text/javascript"],
+  "/default-result.js": ["default-result.js", "text/javascript"],
   "/engine.js": ["engine.js", "text/javascript"],
   "/presets.js": ["presets.js", "text/javascript"],
 };

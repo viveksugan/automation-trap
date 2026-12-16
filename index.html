@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Automation Trap</title>
+<link rel="modulepreload" href="default-result.js">
 <script>
   // Apply the stored theme before painting; storage is optional.
   try {
@@ -12,21 +13,63 @@
   } catch {}
 </script>
 <style>
-:root { color-scheme:light; --bg:#f4f6f7; --surface:#fff; --ink:#192b35; --muted:#52636d; --line:#dce4e8; --blue:#176c78; --orange:#b9572b; --band:rgba(23,108,120,.18); --accent:#e7f2f1; --danger:#9a3426; --shadow:0 2px 6px rgba(20,40,50,.04); }
-@media (prefers-color-scheme:dark) { :root:not([data-theme]) { color-scheme:dark; --bg:#111a20; --surface:#1b282f; --ink:#edf4f5; --muted:#b0c1ca; --line:#354850; --blue:#68c4cb; --orange:#ffa477; --band:rgba(104,196,203,.22); --accent:#203d40; --danger:#ffac9e; --shadow:none; } }
-:root[data-theme="dark"] { color-scheme:dark; --bg:#111a20; --surface:#1b282f; --ink:#edf4f5; --muted:#b0c1ca; --line:#354850; --blue:#68c4cb; --orange:#ffa477; --band:rgba(104,196,203,.22); --accent:#203d40; --danger:#ffac9e; --shadow:none; }
+:root {
+  color-scheme:light;
+  --bg-canvas:#f8f7f4; --bg-surface:#ffffff; --bg-surface-elevated:#f1efea;
+  --border-subtle:#e2e0d8; --border-strong:#cbd5e1;
+  --text-primary:#111827; --text-secondary:#4b5563; --text-muted:#6b7280;
+  --chart-median:#0284c7; --chart-band-fill:rgba(2,132,199,.11); --chart-band-stroke:rgba(2,132,199,.28);
+  --chart-naive:#d97706; --chart-baseline:#64748b; --chart-zero-line:#64748b;
+  --semantic-gain:#059669; --semantic-gain-bg:rgba(5,150,105,.10);
+  --semantic-loss:#e11d48; --semantic-loss-bg:rgba(225,29,72,.05);
+  --link:#0369a1; --gain-text:#047857; --loss-text:#be123c; --naive-text:#92400e;
+  --accent:#edf5fa; --shadow:0 2px 6px rgba(20,40,50,.04);
+  --bg:var(--bg-canvas); --surface:var(--bg-surface); --ink:var(--text-primary);
+  --muted:var(--text-secondary); --line:var(--border-subtle); --blue:var(--link);
+  --band:var(--chart-band-fill); --ghost:var(--chart-baseline); --danger:var(--loss-text);
+  --numeric-font:"JetBrains Mono","IBM Plex Mono",ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark) { :root:not([data-theme]) {
+  color-scheme:dark;
+  --bg-canvas:#0c0f14; --bg-surface:#141923; --bg-surface-elevated:#1c2331;
+  --border-subtle:#263042; --border-strong:#384661;
+  --text-primary:#f1f5f9; --text-secondary:#94a3b8; --text-muted:#94a3b8;
+  --chart-median:#38bdf8; --chart-band-fill:rgba(56,189,248,.16); --chart-band-stroke:rgba(56,189,248,.35);
+  --chart-naive:#fbbf24; --chart-baseline:#94a3b8; --chart-zero-line:#64748b;
+  --semantic-gain:#34d399; --semantic-gain-bg:rgba(52,211,153,.12);
+  --semantic-loss:#fb7185; --semantic-loss-bg:rgba(251,113,133,.05);
+  --link:#38bdf8; --gain-text:#34d399; --loss-text:#fb7185; --naive-text:#fbbf24;
+  --accent:#172a38; --shadow:none;
+} }
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --bg-canvas:#0c0f14; --bg-surface:#141923; --bg-surface-elevated:#1c2331;
+  --border-subtle:#263042; --border-strong:#384661;
+  --text-primary:#f1f5f9; --text-secondary:#94a3b8; --text-muted:#94a3b8;
+  --chart-median:#38bdf8; --chart-band-fill:rgba(56,189,248,.16); --chart-band-stroke:rgba(56,189,248,.35);
+  --chart-naive:#fbbf24; --chart-baseline:#94a3b8; --chart-zero-line:#64748b;
+  --semantic-gain:#34d399; --semantic-gain-bg:rgba(52,211,153,.12);
+  --semantic-loss:#fb7185; --semantic-loss-bg:rgba(251,113,133,.05);
+  --link:#38bdf8; --gain-text:#34d399; --loss-text:#fb7185; --naive-text:#fbbf24;
+  --accent:#172a38; --shadow:none;
+}
 * { box-sizing:border-box; }
-body { margin:0; font:15px/1.55 system-ui,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+body { margin:0; font:15px/1.55 "Inter","Plus Jakarta Sans",system-ui,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
 header, main, footer { max-width:1340px; margin:0 auto; padding:24px 32px; }
 header { padding-top:34px; padding-bottom:22px; }
 .brand { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:16px; }
-.brand-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }
-#theme-toggle { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
+.brand-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px 20px; }
+#theme-toggle { display:inline-flex; align-items:center; justify-content:center; gap:8px; border-radius:999px; padding:9px 14px; background:var(--surface); }
 #theme-symbol { font-size:18px; line-height:1; }
 input[type=range] { width:100%; min-height:32px; padding:0; border:0; background:transparent; accent-color:var(--blue); cursor:pointer; }
 .range-ends { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; margin:-2px 0 7px; }
 .quick-note { color:var(--blue); font-size:12px; margin:4px 0 8px; }
-.compare-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; justify-content:space-between; margin-bottom:12px; }
+.compare-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; justify-content:space-between; }
+#compare-card { margin-top:-8px; padding:8px 14px; }
+#compare-card:has(#baseline-compare:not([hidden])) { padding:16px; }
+#baseline-tag { font-size:12px; color:var(--blue); background:var(--accent); border:1px solid var(--line); padding:4px 8px; border-radius:999px; overflow-wrap:anywhere; }
+#pin-baseline { background:var(--accent); color:var(--blue); border-color:var(--blue); }
+#clear-baseline { color:var(--muted); }
 .compare-toolbar h2 { margin:0; }
 .compare-actions { display:flex; gap:6px; flex-wrap:wrap; }
 button:disabled { opacity:.5; cursor:not-allowed; }
@@ -36,7 +79,14 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 .compare-grid div { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; min-width:0; overflow-wrap:anywhere; }
 .compare-grid strong { display:block; font-size:25px; font-variant-numeric:tabular-nums; }
 #compare-delta { color:var(--blue); font-weight:650; }
-#timeline { background:var(--bg); padding:12px; border-radius:9px; margin:10px 0; }
+#timeline { background:var(--bg); padding:10px 12px; border-radius:9px; margin:10px 0; }
+.timeline-readout { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:6px 0 14px; font-size:12px; }
+.timeline-readout div { min-width:0; padding:6px; border:1px solid var(--line); border-radius:7px; background:var(--bg); overflow-wrap:anywhere; }
+.timeline-readout strong { display:block; font-size:clamp(12px,1.5vw,18px); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.timeline-milestones { display:flex; flex-wrap:wrap; gap:6px; }
+.timeline-milestones button { border-radius:999px; min-height:36px; padding:6px 10px; font-size:12px; }
+.ghost-key { display:inline-block; width:24px; border-top:2px dashed var(--ghost); margin-right:6px; vertical-align:3px; }
+@media (min-width:1024px) { aside { position:sticky; top:12px; align-self:start; max-height:calc(100vh - 24px); overflow:auto; scrollbar-width:thin; } aside .card { margin-bottom:0; } }
 #timeline label { margin:0 0 4px; }
 #timeline-output { font-size:13px; font-variant-numeric:tabular-nums; }
 .chart .hit { cursor:crosshair; }
@@ -84,7 +134,18 @@ details > summary { cursor:pointer; color:var(--blue); font-weight:650; padding:
 .tile.target { grid-column:1/-1; }
 .callout { background:var(--bg); border-left:3px solid var(--blue); padding:10px 12px; margin:12px 0; font-size:13px; }
 .chart { position:relative; } svg { display:block; width:100%; height:auto; overflow:visible; }
-svg text { fill:var(--muted); font-size:12px; }
+svg text { fill:var(--text-secondary); font-size:11px; font-variant-numeric:tabular-nums; }
+svg text.axis-number, svg text.bar-number { font-family:var(--numeric-font); font-size:10px; }
+.tile b, .compare-grid strong, .comparison strong, .timeline-readout strong, input[type=number] { font-family:var(--numeric-font); font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
+#timeline-p50 { color:var(--link); }
+.tile.gain b { color:var(--gain-text); }
+.tile.loss b { color:var(--loss-text); }
+#gap .comparison div:first-child strong { color:var(--naive-text); }
+#gap .comparison div:last-child strong { color:var(--link); }
+.chart-key { font-variant-numeric:tabular-nums; }
+.key.loss { background:var(--semantic-loss); }
+.key.gain { background:var(--semantic-gain); }
+.key.naive { width:20px; height:0; border-top:2px dashed var(--chart-naive); vertical-align:3px; border-radius:0; }
 .tip { position:absolute; pointer-events:none; background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:6px 9px; font-size:12px; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,.15); display:none; z-index:2; }
 .chart svg { touch-action:pan-y; }
 .chart-key { display:flex; gap:8px 18px; flex-wrap:wrap; margin:12px 0 18px; font-size:12px; color:var(--muted); }
@@ -134,7 +195,7 @@ footer { border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
       <div class="presets" id="presets" role="group" aria-label="Example scenarios"></div>
       <p class="muted scenario-note" id="scenario-note"></p>
       <details id="assumptions" open><summary>Edit assumptions</summary><div id="fields"></div></details>
-      <p id="status" role="status">Calculating simulation…</p>
+      <p id="status" role="status">Loading example…</p>
       <p id="error" role="alert"></p>
     </form>
   </aside>
@@ -142,8 +203,7 @@ footer { border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
     <div class="result-heading"><h2 id="results-title">Your automation outlook</h2><p id="result-context" class="muted"></p></div>
     <div class="tiles" id="tiles" aria-live="polite"></div>
     <div class="card" id="compare-card">
-      <div class="compare-toolbar"><h2>Compare a what-if scenario</h2><div class="compare-actions"><button type="button" id="pin-baseline" disabled>Save as baseline</button><button type="button" id="clear-baseline" hidden>Clear</button></div></div>
-      <p class="muted" id="compare-help">Save the current outlook, then choose a different scenario or move a slider to see what changes.</p>
+      <div class="compare-toolbar"><span class="muted" id="compare-help">Compare with another scenario</span><span id="baseline-tag" hidden></span><div class="compare-actions"><button type="button" id="pin-baseline" disabled>Pin as baseline</button><button type="button" id="clear-baseline" hidden>Clear</button></div></div>
       <div id="baseline-compare" hidden aria-live="polite">
         <div class="compare-grid"><div><span class="muted" id="baseline-name"></span><strong id="baseline-chance"></strong><p id="baseline-net" class="muted"></p></div><div><span class="muted" id="current-name"></span><strong id="current-chance"></strong><p id="current-net" class="muted"></p></div></div>
         <p id="compare-delta"></p><p class="muted" id="compare-context"></p>
@@ -152,27 +212,36 @@ footer { border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
     <div class="card">
       <h2>How much time could you gain or lose?</h2>
       <p class="muted">Net staff-hour equivalents: time saved minus time spent, with running costs converted to staff hours. Values above zero mean the automation is ahead.</p>
-      <div class="chart-key"><span><span class="key" style="background:var(--blue)"></span>Median outcome</span><span><span class="key" style="background:var(--band)"></span>Middle 80% of outcomes at each day (P10–P90)</span></div>
+      <div class="chart-key"><span><span class="key naive"></span>Simple payback estimate</span><span><span class="key" style="background:var(--chart-band-fill);border:1px solid var(--chart-band-stroke)"></span>Middle 80% of outcomes (P10–P90)</span><span id="ghost-legend" hidden><span class="ghost-key"></span>Pinned median (overlapping days)</span></div>
+      <div id="timeline-readout" hidden>
+        <p class="muted" id="timeline-day"></p>
+        <div class="timeline-readout" id="timeline-output"><div>P10 · lower<strong id="timeline-p10"></strong></div><div>Median<strong id="timeline-p50"></strong></div><div>P90 · upper<strong id="timeline-p90"></strong></div></div>
+      </div>
       <div class="chart" id="fan"></div>
       <div id="timeline" hidden>
-        <label for="timeline-slider">Explore the timeline <span id="timeline-day"></span></label>
+        <label for="timeline-slider">Explore the timeline</label>
         <input type="range" id="timeline-slider" min="0" max="1" value="0" step="1" aria-describedby="timeline-output">
-        <p id="timeline-output"></p>
+        <div class="timeline-milestones" role="group" aria-label="Timeline milestones">
+          <button type="button" data-milestone="90">Day 90</button>
+          <button type="button" data-milestone="break-even">Median break-even</button>
+          <button type="button" data-milestone="year">Year 1</button>
+          <button type="button" data-milestone="end">End</button>
+        </div>
       </div>
-      <p class="callout" id="fan-insight">Calculating…</p>
+      <p class="callout" id="fan-insight"></p>
       <details><summary>Show as table</summary><div class="scroll" id="fanTable"></div></details>
     </div>
     <div class="card">
       <h2>Why the simple calculation can mislead</h2>
       <p class="muted">Compare the time to break even as more realistic assumptions enter the model.</p>
-      <div id="gap">Calculating&hellip;</div>
+      <div id="gap"></div>
     </div>
     <div class="card">
       <h2>What should you investigate first?</h2>
       <p class="muted">Change one assumption at a time and see how the estimated chance of breaking even shifts. Bars show the change from the baseline in percentage points, not percent. Larger changes indicate greater sensitivity over the tested input range.</p>
-      <div class="chart-key"><span><span class="key" style="background:var(--blue)"></span>Lower input value</span><span><span class="key" style="background:var(--orange)"></span>Higher input value</span></div>
-      <p class="callout" id="sensitivity-insight">Calculating…</p>
-      <div class="chart" id="tornado">Calculating&hellip;</div>
+      <div class="chart-key"><span><span class="key loss"></span>Lower chance</span><span><span class="key gain"></span>Higher chance</span><span>L = lower input · H = higher input</span></div>
+      <p class="callout" id="sensitivity-insight"></p>
+      <div class="chart" id="tornado"></div>
       <details><summary>Show as table</summary><div class="scroll" id="tornadoTable"></div></details>
     </div>
     <div class="card method" id="method">
