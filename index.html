@@ -36,6 +36,12 @@ th, td { text-align:right; padding:3px 8px; border-bottom:1px solid var(--line);
 th:first-child, td:first-child { text-align:left; }
 .scroll { max-height:260px; overflow:auto; }
 #results.busy { opacity:.55; }
+#assumptions > summary { display:none; }
+.chart svg { touch-action:pan-y; }
+@media (max-width:820px) {
+  #assumptions > summary { display:list-item; cursor:pointer; font-weight:600; padding:6px 0; }
+  input { font-size:16px; width:100px; }
+}
 </style>
 </head>
 <body>
@@ -48,7 +54,7 @@ th:first-child, td:first-child { text-align:left; }
   <aside>
     <form class="card" id="form" autocomplete="off">
       <div class="presets" id="presets"></div>
-      <div id="fields"></div>
+      <details id="assumptions" open><summary>Edit assumptions</summary><div id="fields"></div></details>
     </form>
   </aside>
   <section id="results">
