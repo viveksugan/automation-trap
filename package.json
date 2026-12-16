@@ -6,9 +6,10 @@
   "license": "MIT",
   "scripts": {
     "start": "node serve.js",
-    "test": "node engine.test.js",
+    "test": "node engine.test.js && node generate-default.js --check",
     "presets": "node print-presets.js",
-    "test:browser": "node browser.test.js"
+    "test:browser": "node browser.test.js",
+    "generate:default": "node generate-default.js"
   },
   "engines": {
     "node": ">=18"

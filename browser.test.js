@@ -24,11 +24,32 @@ try {
       document.querySelector("#tiles").textContent.includes(text), expected, { timeout: 90000 });
   }
 
+  const workerRequests = [];
+  page.on("request", r => { if (r.url().endsWith("/worker.js")) workerRequests.push(r.url()); });
   await page.goto(url);
   const theme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  const contrast = () => page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement);
+    const lum = hex => {
+      const c = hex.trim().slice(1).match(/../g).map(x => parseInt(x, 16) / 255)
+        .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+      return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+    };
+    const a = lum(css.getPropertyValue("--muted")), b = lum(css.getPropertyValue("--surface"));
+    return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+  });
   assert.equal(await theme(), "dark");
+  assert.ok(await contrast() >= 4.5);
+  assert.equal(await page.locator("#pin-baseline").isEnabled(), true);
+  assert.equal(await page.locator("#clear-baseline").isVisible(), false);
+  assert.equal(await page.locator("#baseline-compare").isVisible(), false);
+  assert.equal(await page.locator("#status").innerText(), "Results up to date.");
+  assert.equal(workerRequests.length, 0, "default results render without running the worker");
+  assert.equal(await page.locator("aside").evaluate(el => getComputedStyle(el).position), "sticky");
+  console.log("PASS precomputed first paint, compact baseline toolbar, sticky controls");
   await page.getByRole("button", { name: "Switch to light mode" }).click();
   assert.equal(await theme(), "light");
+  assert.ok(await contrast() >= 4.5);
   await page.reload();
   assert.equal(await theme(), "light");
   await page.getByRole("button", { name: "Switch to dark mode" }).click();
@@ -53,10 +74,21 @@ try {
   assert.notEqual(await page.locator("#timeline-day").innerText(), "Day 660");
   await page.locator("#timeline-slider").press("End");
   assert.equal(await page.locator("#timeline-day").innerText(), "Day 660");
-  assert.match(await page.locator("#timeline-output").innerText(), /Median: 89 h/);
+  assert.equal(await page.locator("#timeline-p50").innerText(), "89 h");
+  await page.getByRole("button", { name: "Day 90", exact: true }).click();
+  assert.ok(Math.abs(Number((await page.locator("#timeline-day").innerText()).split(" ")[1]) - 90) <= 4);
+  const cx = await page.locator("#fan .cross circle").getAttribute("cx");
+  await page.getByRole("button", { name: "Year 1", exact: true }).click();
+  assert.equal(await page.locator("#timeline-day").innerText(), "Day 220");
+  assert.notEqual(await page.locator("#fan .cross circle").getAttribute("cx"), cx);
+  await page.getByRole("button", { name: "Median break-even", exact: true }).click();
+  assert.ok(Math.abs(Number((await page.locator("#timeline-day").innerText()).split(" ")[1]) - 171) <= 4);
+  console.log("PASS linked milestone markers");
   console.log("PASS keyboard-controlled timeline");
-  await page.getByRole("button", { name: "Save as baseline" }).click();
+  await page.getByRole("button", { name: "Pin as baseline" }).click();
   assert.equal(await page.locator("#baseline-chance").innerText(), "79%");
+  assert.equal(await page.locator("#baseline-tag").innerText(), "Baseline: Personal script");
+  assert.ok(await page.locator("#fan .baseline-ghost").isVisible());
   await page.locator("#slider-runsPerDay").press("End");
   await waitResult("naive answer: 16 days");
   assert.equal(await page.locator("#runsPerDay").inputValue(), "30");
@@ -67,6 +99,7 @@ try {
   assert.match(await result(), /220 days/);
   assert.equal(await page.locator("#baseline-chance").innerText(), "79%");
   assert.equal(await page.locator("#current-chance").innerText(), "59%");
+  assert.ok(await page.locator("#fan .baseline-ghost").isVisible());
   assert.match(await page.locator("#compare-delta").innerText(), /percentage points/);
   console.log("PASS saved scenario comparison");
   assert.match(await page.locator("#scenario-note").innerText(), /twelve times a year/);
@@ -110,7 +143,9 @@ try {
   console.log("PASS mobile layout at 375px and 320px with expanded data tables");
   await page.getByRole("button", { name: "Clear", exact: true }).click();
   assert.equal(await page.locator("#baseline-compare").isVisible(), false);
-  console.log("PASS clearing pinned baseline");
+  assert.equal(await page.locator("#fan .baseline-ghost").count(), 0);
+  assert.equal(await page.locator("#ghost-legend").isVisible(), false);
+  console.log("PASS clearing pinned baseline and reference curve");
   assert.deepEqual(errors, [], "no uncaught browser errors");
   console.log("PASS no uncaught browser errors");
 } finally {

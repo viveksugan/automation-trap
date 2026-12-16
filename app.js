@@ -1,5 +1,6 @@
 import { DEFAULTS, validateParams } from "./engine.js";
 import { PRESETS } from "./presets.js";
+import defaultMessages from "./default-result.js";
 
 // [key, label, min, max, isPercent]
 const FIELDS = {
@@ -217,15 +218,20 @@ $("pin-baseline").addEventListener("click", () => {
   if (!main || dirty.size || $("results").classList.contains("busy")) return;
   baseline = { result: main, name: resultName };
   $("pin-baseline").textContent = "Replace baseline";
-  $("compare-help").textContent = "Change inputs or choose another preset to compare with the saved baseline.";
+  $("compare-help").textContent = "Compare with saved outlook";
+  $("baseline-tag").textContent = "Baseline: " + baseline.name;
+  $("baseline-tag").hidden = false;
   renderComparison();
+  fan();
 });
 $("clear-baseline").addEventListener("click", () => {
   baseline = null;
   $("baseline-compare").hidden = true;
   $("clear-baseline").hidden = true;
-  $("pin-baseline").textContent = "Save as baseline";
-  $("compare-help").textContent = "Save the current outlook, then choose a different scenario or move a slider to see what changes.";
+  $("pin-baseline").textContent = "Pin as baseline";
+  $("baseline-tag").hidden = true;
+  $("compare-help").textContent = "Compare with another scenario";
+  if (main) fan();
   $("pin-baseline").focus();
 });
 
@@ -245,13 +251,15 @@ function run() {
   $("tornadoTable").textContent = "";
   tornadoRows = undefined;
   worker.onerror = () => { $("results").classList.remove("busy"); $("error").textContent = "The simulation failed to run. Try reloading the page."; $("status").textContent = "Simulation failed."; };
-  worker.onmessage = ({ data }) => {
-    if (data.type === "main") { main = data.result; resultName = name; timelineIndex = null; $("results").classList.remove("busy"); tiles(true); fan(); renderComparison(); $("pin-baseline").disabled = !!dirty.size; if (!dirty.size) $("status").textContent = "Outlook ready; comparing assumptions…"; }
-    if (data.type === "gap") gap(data.result);
-    if (data.type === "need") { need = data.result; tiles(); }
-    if (data.type === "sensitivity") { sampleRuns = data.runs; tornado(data.result); if (!dirty.size) $("status").textContent = "Results up to date."; }
-  };
+  worker.onmessage = ({ data }) => applyResult(data, name);
   worker.postMessage(params);
+}
+
+function applyResult(data, name) {
+  if (data.type === "main") { main = data.result; resultName = name; timelineIndex = null; $("results").classList.remove("busy"); tiles(true); fan(); renderComparison(); $("pin-baseline").disabled = !!dirty.size; if (!dirty.size) $("status").textContent = "Outlook ready; comparing assumptions…"; }
+  if (data.type === "gap") gap(data.result);
+  if (data.type === "need") { need = data.result; tiles(); }
+  if (data.type === "sensitivity") { sampleRuns = data.runs; tornado(data.result); if (!dirty.size) $("status").textContent = "Results up to date."; }
 }
 
 function tiles(animate = false) {
@@ -305,7 +313,10 @@ function showTip(box, x, y, html) {
 function fan() {
   const box = $("fan"), W = chartWidth(box), narrow = W < 500;
   const data = main.fan, N = main.horizonDays, H = narrow ? 260 : 340, L = narrow ? 44 : 56, R = 16, T = 18, B = 40;
-  let min = Math.min(0, ...data.map((d) => d.p10)), max = Math.max(0, ...data.map((d) => d.p90));
+  // Only draw the baseline over observed days within the current planning horizon.
+  const ghost = baseline ? baseline.result.fan.filter(d => d.day <= N) : [];
+  $("ghost-legend").hidden = !ghost.length;
+  let min = Math.min(0, ...data.map((d) => d.p10), ...ghost.map(d => d.p50)), max = Math.max(0, ...data.map((d) => d.p90), ...ghost.map(d => d.p50));
   if (max === min) max = min + 1;
   const x = (day) => L + (day / N) * (W - L - R);
   const y = (v) => T + ((max - v) / (max - min)) * (H - T - B);
@@ -320,6 +331,10 @@ function fan() {
   const naive = main.naiveBreakEvenDays;
   if (naive <= N) s += `<line x1="${x(naive)}" x2="${x(naive)}" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-dasharray="4 4"/><text x="${x(naive) + (naive > N * 0.8 ? -6 : 6)}" y="${T - 4}" text-anchor="${naive > N * 0.8 ? "end" : "start"}">Simple estimate</text>`;
   s += `<path d="${path(data.map((d) => [d.day, d.p50]))}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round"/>`;
+  if (ghost.length) {
+    s += `<path class="baseline-ghost" d="${path(ghost.map(d => [d.day, d.p50]))}" fill="none" stroke="var(--ghost)" stroke-width="2.5" stroke-dasharray="6 4" stroke-linejoin="round"/>`;
+    if (ghost.length === 1) s += `<circle cx="${x(ghost[0].day)}" cy="${y(ghost[0].p50)}" r="3" fill="var(--ghost)"/>`;
+  }
   s += `<g class="cross" style="display:none"><line y1="${T}" y2="${H - B}" stroke="var(--ink)" opacity=".35"/><circle r="4.5" fill="var(--blue)" stroke="var(--surface)" stroke-width="2"/></g>`;
   s += `<rect class="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/>`;
 
@@ -327,6 +342,7 @@ function fan() {
   const cross = box.querySelector(".cross"), hit = box.querySelector(".hit");
   const scrub = $("timeline-slider");
   $("timeline").hidden = false;
+  $("timeline-readout").hidden = false;
   scrub.max = data.length - 1;
   function select(index) {
     timelineIndex = index;
@@ -334,7 +350,11 @@ function fan() {
     scrub.value = index;
     scrub.setAttribute("aria-valuetext", "Working day " + d.day);
     $("timeline-day").textContent = "Day " + d.day;
-    $("timeline-output").textContent = `Median: ${hours(d.p50)} · Middle 80%: ${hours(d.p10)} to ${hours(d.p90)}`;
+    for (const [id, value] of [["timeline-p10", d.p10], ["timeline-p50", d.p50], ["timeline-p90", d.p90]]) {
+      const exact = hours(value);
+      $(id).textContent = Math.abs(value) >= 10000 ? new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 }).format(value) + " h" : exact;
+      $(id).title = exact;
+    }
     cross.style.display = "";
     cross.querySelector("line").setAttribute("x1", x(d.day));
     cross.querySelector("line").setAttribute("x2", x(d.day));
@@ -342,16 +362,29 @@ function fan() {
     cross.querySelector("circle").setAttribute("cy", y(d.p50));
     return d;
   }
+  const nearest = day => data.indexOf(data.reduce((a, b) => (Math.abs(b.day - day) < Math.abs(a.day - day) ? b : a)));
   scrub.oninput = () => { select(Number(scrub.value)); box.querySelector(".tip").style.display = "none"; };
+  const milestoneDays = { "90": 90, "break-even": main.breakEvenDays.p50, year: main.params.workdaysPerYear, end: N };
+  for (const button of $("timeline").querySelectorAll("[data-milestone]")) {
+    const day = milestoneDays[button.dataset.milestone];
+    button.disabled = !Number.isFinite(day) || day > N;
+    button.title = button.disabled ? "Not available within this outlook" : button.dataset.milestone === "break-even" ? "Nearest sampled day to the median among futures reaching break-even" : "Jump to the nearest sampled working day";
+    button.onclick = () => { select(nearest(day)); box.querySelector(".tip").style.display = "none"; };
+  }
   select(timelineIndex ?? data.length - 1);
-  hit.onpointerdown = hit.onpointermove = (e) => {
+  function inspectPointer(e) {
     const rect = box.querySelector("svg").getBoundingClientRect();
     const day = (((e.clientX - rect.left) / rect.width) * W - L) / (W - L - R) * N;
-    const d = select(data.indexOf(data.reduce((a, b) => (Math.abs(b.day - day) < Math.abs(a.day - day) ? b : a))));
+    const d = select(nearest(day));
     const boxRect = box.getBoundingClientRect();
-    showTip(box, e.clientX - boxRect.left, e.clientY - boxRect.top, `<b>Day ${d.day}</b><br>Upper 10%: ${hours(d.p90)}<br>Median: ${hours(d.p50)}<br>Lower 10%: ${hours(d.p10)}`);
+    if (e.pointerType !== "touch") showTip(box, e.clientX - boxRect.left, e.clientY - boxRect.top, `<b>Day ${d.day}</b><br>Upper 10%: ${hours(d.p90)}<br>Median: ${hours(d.p50)}<br>Lower 10%: ${hours(d.p10)}`);
+  }
+  hit.onpointermove = inspectPointer;
+  hit.onpointerdown = e => {
+    if (e.pointerType === "touch") hit.setPointerCapture(e.pointerId);
+    inspectPointer(e);
   };
-  hit.onpointerleave = (e) => { if (e.pointerType === "touch") return; box.querySelector(".tip").style.display = "none"; };
+  hit.onpointerleave = () => { box.querySelector(".tip").style.display = "none"; };
 
   $("fanTable").innerHTML = `<table><tr><th>Working day</th><th>P10</th><th>Median</th><th>P90</th></tr>${data.filter((_, i) => i % 10 === 9 || i === data.length - 1)
     .map((d) => `<tr><td>${d.day}</td><td>${hours(d.p10)}</td><td>${hours(d.p50)}</td><td>${hours(d.p90)}</td></tr>`).join("")}</table>`;
@@ -405,4 +438,9 @@ function tornado(rows) {
 
 setInputs(params);
 markPreset();
-run();
+// The generated snapshot uses this exact parameter set and seed. Fail safely if defaults change.
+if (Object.keys(params).every(key => params[key] === defaultMessages[0].result.params[key])) {
+  for (const message of defaultMessages) applyResult(message, preset);
+} else {
+  run();
+}
