@@ -15,7 +15,7 @@ try {
     server.once("exit", code => reject(new Error(`Server exited: ${code}`)));
   });
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, colorScheme: "dark" });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const result = () => page.locator("#tiles").innerText();
@@ -25,6 +25,15 @@ try {
   }
 
   await page.goto(url);
+  const theme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  assert.equal(await theme(), "dark");
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  assert.equal(await theme(), "light");
+  await page.reload();
+  assert.equal(await theme(), "light");
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  assert.equal(await theme(), "dark");
+  console.log("PASS manual light/dark toggle and persisted theme");
   await waitResult("79%");
   assert.match(await result(), /171 days/);
   await page.locator("#fan svg").waitFor();
@@ -40,10 +49,26 @@ try {
   await page.locator("#fan .hit").hover();
   assert.ok(await page.locator("#fan .tip").isVisible());
   console.log("PASS chart tooltip");
+  await page.locator("#timeline-slider").press("Home");
+  assert.notEqual(await page.locator("#timeline-day").innerText(), "Day 660");
+  await page.locator("#timeline-slider").press("End");
+  assert.equal(await page.locator("#timeline-day").innerText(), "Day 660");
+  assert.match(await page.locator("#timeline-output").innerText(), /Median: 89 h/);
+  console.log("PASS keyboard-controlled timeline");
+  await page.getByRole("button", { name: "Save as baseline" }).click();
+  assert.equal(await page.locator("#baseline-chance").innerText(), "79%");
+  await page.locator("#slider-runsPerDay").press("End");
+  await waitResult("naive answer: 16 days");
+  assert.equal(await page.locator("#runsPerDay").inputValue(), "30");
+  console.log("PASS synchronized slider and simulation");
 
   await page.getByRole("button", { name: "Monthly report" }).click();
   await waitResult("59%");
   assert.match(await result(), /220 days/);
+  assert.equal(await page.locator("#baseline-chance").innerText(), "79%");
+  assert.equal(await page.locator("#current-chance").innerText(), "59%");
+  assert.match(await page.locator("#compare-delta").innerText(), /percentage points/);
+  console.log("PASS saved scenario comparison");
   assert.match(await page.locator("#scenario-note").innerText(), /twelve times a year/);
   await page.locator("#minutesPerRun").fill("240");
   await page.locator("#runsPerDay").fill("1");
@@ -83,6 +108,9 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "320px layout must fit");
   await page.waitForFunction(chartsFit, null, { timeout: 10000 });
   console.log("PASS mobile layout at 375px and 320px with expanded data tables");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  assert.equal(await page.locator("#baseline-compare").isVisible(), false);
+  console.log("PASS clearing pinned baseline");
   assert.deepEqual(errors, [], "no uncaught browser errors");
   console.log("PASS no uncaught browser errors");
 } finally {

@@ -43,6 +43,26 @@ const hours = (x) => (Number.isFinite(x) ? `${Math.round(x).toLocaleString("en")
 const pct = (x) => `${Math.round(x * 100)}%`;
 const num = (x) => Number(x.toPrecision(3)).toLocaleString("en");
 
+// ---------- Theme ----------
+const systemTheme = matchMedia("(prefers-color-scheme:dark)");
+function refreshTheme() {
+  const dark = document.documentElement.dataset.theme === "dark" ||
+    (!document.documentElement.dataset.theme && systemTheme.matches);
+  $("theme-label").textContent = dark ? "Light mode" : "Dark mode";
+  $("theme-symbol").textContent = dark ? "☀" : "☾";
+  $("theme-toggle").setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+}
+$("theme-toggle").addEventListener("click", () => {
+  const dark = document.documentElement.dataset.theme === "dark" ||
+    (!document.documentElement.dataset.theme && systemTheme.matches);
+  const theme = dark ? "light" : "dark";
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem("automation-trap-theme", theme); } catch {}
+  refreshTheme();
+});
+systemTheme.addEventListener("change", refreshTheme);
+refreshTheme();
+
 // ---------- Inputs ----------
 
 const HELP = {
@@ -67,14 +87,31 @@ const HELP = {
   runs: "Number of possible futures to sample.",
   seed: "Random-number starting point; identical settings reproduce the same results."
 };
+// Sliders cover a practical range, expanding to include larger typed/preset values.
+const SLIDERS = { minutesPerRun: 60, runsPerDay: 30, horizonYears: 10, pNeverShips: 100, exceptionRate: 100, pRetiredPerYear: 100 };
+function sliderMarkup(key, label, min) {
+  if (!(key in SLIDERS)) return "";
+  return `<input type="range" id="slider-${key}" aria-label="Adjust ${label}" aria-describedby="help-${key}" min="${min}" max="${SLIDERS[key]}" step="any"><div class="range-ends" aria-hidden="true"><span>${min}</span><span id="max-${key}">${SLIDERS[key]}</span></div>`;
+}
+function syncSlider(key, resize = true) {
+  if (!(key in SLIDERS) || !$(key).validity.valid) return;
+  const slider = $("slider-" + key), value = Number($(key).value);
+  if (resize) slider.max = Math.max(SLIDERS[key], value);
+  slider.value = value;
+  slider.setAttribute("aria-valuetext", $(key).value + (key.startsWith("p") || key === "exceptionRate" ? "%" : ""));
+  $("max-" + key).textContent = slider.max;
+}
 $("fields").innerHTML = Object.entries(FIELDS).map(([group, fields], i) => {
   const section = `<fieldset><legend>${group}</legend>${fields.map(([key, label, min, max]) =>
-    `<label for="${key}">${label}<input id="${key}" aria-describedby="help-${key}" type="number" min="${min}" max="${max}" step="${["runs", "seed", "workdaysPerYear", "downtimeDays"].includes(key) ? "1" : "any"}" required></label><p class="field-help" id="help-${key}">${HELP[key]}</p>`).join("")}</fieldset>`;
-  return i === 0 ? section : `<details class="field-group"${i === 1 ? " open" : ""}><summary>${group}</summary>${section}</details>`;
+    `<label for="${key}">${label}<input id="${key}" aria-describedby="help-${key}" type="number" min="${min}" max="${max}" step="${["runs", "seed", "workdaysPerYear", "downtimeDays"].includes(key) ? "1" : "any"}" required></label>${sliderMarkup(key, label, min)}<p class="field-help" id="help-${key}">${HELP[key]}</p>`).join("")}</fieldset>`;
+  return i === 0 ? section.replace("</legend>", "</legend><p class=\"quick-note\">Drag a slider or type a value to explore.</p>") : `<details class="field-group"${i === 1 ? " open" : ""}><summary>${group}</summary>${section}</details>`;
 }).join("");
 
 function setInputs(values) {
-  for (const [key, , , , isPct] of ALL) $(key).value = ["runs", "seed", "workdaysPerYear", "downtimeDays"].includes(key) ? values[key] : Number((values[key] * (isPct ? 100 : 1)).toPrecision(4));
+  for (const [key, , , , isPct] of ALL) {
+    $(key).value = ["runs", "seed", "workdaysPerYear", "downtimeDays"].includes(key) ? values[key] : Number((values[key] * (isPct ? 100 : 1)).toPrecision(4));
+    syncSlider(key);
+  }
 }
 
 const PRESET_NOTES = {
@@ -102,9 +139,14 @@ function markPreset() {
 }
 
 $("form").addEventListener("input", (e) => {
-  const field = ALL.find((f) => f[0] === e.target.id);
+  const sliderEdit = e.target.id.startsWith("slider-");
+  const key = sliderEdit ? e.target.id.slice(7) : e.target.id;
+  const field = ALL.find((f) => f[0] === key);
   if (!field) return;
+  if (sliderEdit) $(key).value = Number(Number(e.target.value).toPrecision(3));
+  syncSlider(key, !sliderEdit);
   dirty.add(field[0]);
+  $("pin-baseline").disabled = true;
   $("status").textContent = "Checking your edits…";
   preset = null;
   markPreset();
@@ -153,8 +195,44 @@ let worker;
 let main = null;
 let need;
 let sampleRuns;
+let baseline = null, resultName = "Personal script", timelineIndex = null;
+
+function renderComparison() {
+  if (!main || !baseline) return;
+  const r = main, b = baseline.result;
+  $("baseline-compare").hidden = false;
+  $("clear-baseline").hidden = false;
+  $("baseline-name").textContent = "Baseline · " + baseline.name;
+  $("current-name").textContent = "Current · " + resultName;
+  $("baseline-chance").textContent = pct(b.pBreakEven);
+  $("current-chance").textContent = pct(r.pBreakEven);
+  $("baseline-net").textContent = hours(b.netHoursAtHorizon.p50) + " median net capacity";
+  $("current-net").textContent = hours(r.netHoursAtHorizon.p50) + " median net capacity";
+  const sameHorizon = r.params.horizonYears === b.params.horizonYears && r.params.workdaysPerYear === b.params.workdaysPerYear;
+  const delta = Math.round((r.pBreakEven - b.pBreakEven) * 1000) / 10;
+  $("compare-delta").textContent = sameHorizon ? `${delta > 0 ? "+" : ""}${delta} percentage points in break-even chance` : "Different planning horizons — compare with caution.";
+  $("compare-context").textContent = `Baseline: ${b.params.horizonYears} years, ${b.params.runs.toLocaleString("en")} futures. Current: ${r.params.horizonYears} years, ${r.params.runs.toLocaleString("en")} futures. Capacity is in staff-hour equivalents. Differences reflect the selected assumptions and simulation sampling, not causal effects.`;
+}
+$("pin-baseline").addEventListener("click", () => {
+  if (!main || dirty.size || $("results").classList.contains("busy")) return;
+  baseline = { result: main, name: resultName };
+  $("pin-baseline").textContent = "Replace baseline";
+  $("compare-help").textContent = "Change inputs or choose another preset to compare with the saved baseline.";
+  renderComparison();
+});
+$("clear-baseline").addEventListener("click", () => {
+  baseline = null;
+  $("baseline-compare").hidden = true;
+  $("clear-baseline").hidden = true;
+  $("pin-baseline").textContent = "Save as baseline";
+  $("compare-help").textContent = "Save the current outlook, then choose a different scenario or move a slider to see what changes.";
+  $("pin-baseline").focus();
+});
 
 function run() {
+  const name = preset || "Custom scenario";
+  $("pin-baseline").disabled = true;
+  if (baseline) $("compare-delta").textContent = "Updating current scenario…";
   worker?.terminate();
   worker = new Worker("worker.js", { type: "module" });
   need = undefined;
@@ -168,7 +246,7 @@ function run() {
   tornadoRows = undefined;
   worker.onerror = () => { $("results").classList.remove("busy"); $("error").textContent = "The simulation failed to run. Try reloading the page."; $("status").textContent = "Simulation failed."; };
   worker.onmessage = ({ data }) => {
-    if (data.type === "main") { main = data.result; $("results").classList.remove("busy"); tiles(); fan(); if (!dirty.size) $("status").textContent = "Outlook ready; comparing assumptions…"; }
+    if (data.type === "main") { main = data.result; resultName = name; timelineIndex = null; $("results").classList.remove("busy"); tiles(true); fan(); renderComparison(); $("pin-baseline").disabled = !!dirty.size; if (!dirty.size) $("status").textContent = "Outlook ready; comparing assumptions…"; }
     if (data.type === "gap") gap(data.result);
     if (data.type === "need") { need = data.result; tiles(); }
     if (data.type === "sensitivity") { sampleRuns = data.runs; tornado(data.result); if (!dirty.size) $("status").textContent = "Results up to date."; }
@@ -176,7 +254,7 @@ function run() {
   worker.postMessage(params);
 }
 
-function tiles() {
+function tiles(animate = false) {
   const r = main, p = r.params, net = r.netHoursAtHorizon;
   const tile = (label, value, note, cls = "") => `<div class="tile ${cls}"><span class="tile-label">${label}</span><b>${value}</b><span class="muted">${note}</span></div>`;
   const euro = p.hourlyCost > 0 ? ` Median net capacity value: €${Math.round(net.p50 * p.hourlyCost).toLocaleString("en")} (not cash).` : "";
@@ -192,6 +270,7 @@ function tiles() {
     tile("Net capacity at the horizon", hours(net.p50), `Median staff-hour equivalents. Middle 80%: ${hours(net.p10)} to ${hours(net.p90)}.${euro}`) +
     tile("How often would the task need to run?", need === undefined ? "Calculating…" : need === null ? "80% target not reached" : `${num(need)} runs/day`,
     need === null ? `Even the search up to 1,000 runs/day did not find an 80% chance with other assumptions fixed. Review the risks, not just task frequency. The search uses 2,000 simulated futures per estimate.` : `Estimated frequency needed for an 80% chance of breaking even, holding everything else fixed. Current: ${num(p.runsPerDay)} runs/day. Search: 0.01–1,000/day, using 2,000 simulated futures per estimate.`, "target");
+  if (animate) for (const el of $("tiles").children) el.classList.add("updated");
   $("fan-insight").textContent = `At the end of ${p.horizonYears} years, approximately 1 in 10 simulated outcomes are below ${hours(net.p10)} and 1 in 10 above ${hours(net.p90)}. This spread reflects the assumptions, not guaranteed bounds.`;
 }
 
@@ -246,19 +325,33 @@ function fan() {
 
   box.innerHTML = svg(W, H, s, "Cumulative net staff-hour equivalents over time: median with the 10th to 90th percentile range");
   const cross = box.querySelector(".cross"), hit = box.querySelector(".hit");
-  hit.onpointerdown = hit.onpointermove = (e) => {
-    const rect = box.querySelector("svg").getBoundingClientRect();
-    const day = (((e.clientX - rect.left) / rect.width) * W - L) / (W - L - R) * N;
-    const d = data.reduce((a, b) => (Math.abs(b.day - day) < Math.abs(a.day - day) ? b : a));
+  const scrub = $("timeline-slider");
+  $("timeline").hidden = false;
+  scrub.max = data.length - 1;
+  function select(index) {
+    timelineIndex = index;
+    const d = data[index];
+    scrub.value = index;
+    scrub.setAttribute("aria-valuetext", "Working day " + d.day);
+    $("timeline-day").textContent = "Day " + d.day;
+    $("timeline-output").textContent = `Median: ${hours(d.p50)} · Middle 80%: ${hours(d.p10)} to ${hours(d.p90)}`;
     cross.style.display = "";
     cross.querySelector("line").setAttribute("x1", x(d.day));
     cross.querySelector("line").setAttribute("x2", x(d.day));
     cross.querySelector("circle").setAttribute("cx", x(d.day));
     cross.querySelector("circle").setAttribute("cy", y(d.p50));
+    return d;
+  }
+  scrub.oninput = () => { select(Number(scrub.value)); box.querySelector(".tip").style.display = "none"; };
+  select(timelineIndex ?? data.length - 1);
+  hit.onpointerdown = hit.onpointermove = (e) => {
+    const rect = box.querySelector("svg").getBoundingClientRect();
+    const day = (((e.clientX - rect.left) / rect.width) * W - L) / (W - L - R) * N;
+    const d = select(data.indexOf(data.reduce((a, b) => (Math.abs(b.day - day) < Math.abs(a.day - day) ? b : a))));
     const boxRect = box.getBoundingClientRect();
     showTip(box, e.clientX - boxRect.left, e.clientY - boxRect.top, `<b>Day ${d.day}</b><br>Upper 10%: ${hours(d.p90)}<br>Median: ${hours(d.p50)}<br>Lower 10%: ${hours(d.p10)}`);
   };
-  hit.onpointerleave = (e) => { if (e.pointerType === "touch") return; cross.style.display = "none"; box.querySelector(".tip").style.display = "none"; };
+  hit.onpointerleave = (e) => { if (e.pointerType === "touch") return; box.querySelector(".tip").style.display = "none"; };
 
   $("fanTable").innerHTML = `<table><tr><th>Working day</th><th>P10</th><th>Median</th><th>P90</th></tr>${data.filter((_, i) => i % 10 === 9 || i === data.length - 1)
     .map((d) => `<tr><td>${d.day}</td><td>${hours(d.p10)}</td><td>${hours(d.p50)}</td><td>${hours(d.p90)}</td></tr>`).join("")}</table>`;
