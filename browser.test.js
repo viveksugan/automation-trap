@@ -29,7 +29,14 @@ try {
   assert.match(await result(), /171 days/);
   await page.locator("#fan svg").waitFor();
   await page.locator("#tornado svg").waitFor({ timeout: 90000 });
-  console.log("PASS default results, fan and sensitivity charts");
+  assert.match(await result(), /simulated futures recover their investment at least once/);
+  assert.match(await page.locator("#result-context").innerText(), /3-year horizon.*5,000 simulated futures/);
+  assert.match(await page.locator("#fan-insight").innerText(), /not guaranteed bounds/);
+  assert.match(await page.locator("#sensitivity-insight").innerText(), /baseline sample/);
+  await page.getByText("Model assumptions and limitations", { exact: true }).click();
+  assert.ok(await page.getByText("The presets are illustrative", { exact: false }).isVisible());
+  await page.getByText("Model assumptions and limitations", { exact: true }).click();
+  console.log("PASS default results, science communication, and charts");
   await page.locator("#fan .hit").hover();
   assert.ok(await page.locator("#fan .tip").isVisible());
   console.log("PASS chart tooltip");
@@ -37,9 +44,11 @@ try {
   await page.getByRole("button", { name: "Monthly report" }).click();
   await waitResult("59%");
   assert.match(await result(), /220 days/);
+  assert.match(await page.locator("#scenario-note").innerText(), /twelve times a year/);
   await page.locator("#minutesPerRun").fill("240");
   await page.locator("#runsPerDay").fill("1");
   await waitResult("naive answer: 6 days");
+  assert.match(await page.locator("#scenario-note").innerText(), /Custom scenario/);
   console.log("PASS preset and rapid multi-field edits");
 
   await page.locator("#buildP90Hours").fill("1");
@@ -65,6 +74,11 @@ try {
   });
   await page.waitForFunction(chartsFit, null, { timeout: 10000 });
   assert.equal(await page.locator("#assumptions").evaluate(el => el.open), false, "assumptions start folded on a phone");
+  await page.locator("#assumptions > summary").click();
+  await page.getByText("Running it", { exact: true }).first().click();
+  assert.ok(await page.locator("#exceptionRate").isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "expanded assumptions fit mobile");
+  await page.locator("#assumptions > summary").click();
   await page.setViewportSize({ width: 320, height: 720 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "320px layout must fit");
   await page.waitForFunction(chartsFit, null, { timeout: 10000 });
