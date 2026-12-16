@@ -79,7 +79,7 @@ $("form").addEventListener("input", (e) => {
   clearTimeout(timer);
   timer = setTimeout(() => {
     const bad = ALL.find(([key]) => !$(key).validity.valid);
-    $("error").textContent = bad ? `Check "${bad[1]}": enter a number from ${bad[2]} to ${bad[3]}. Results show the last valid inputs.` : "";
+    $("error").textContent = bad ? `Check "${bad[1]}": enter a ${$(bad[0]).step === "1" ? "whole " : ""}number from ${bad[2]} to ${bad[3]}. Results show the last valid inputs.` : "";
     if (bad) return;
     const candidate = { ...params };
     for (const key of dirty) {
@@ -87,7 +87,7 @@ $("form").addEventListener("input", (e) => {
       candidate[key] = Number($(key).value) / (field[4] ? 100 : 1);
     }
     try { validateParams(candidate); }
-    catch (err) { $("error").textContent = err.message + " Results show the last valid inputs."; return; }
+    catch (err) { $("error").textContent = readable(err.message) + " Results show the last valid inputs."; return; }
     params = candidate;
     dirty.clear();
     run();
@@ -95,11 +95,32 @@ $("form").addEventListener("input", (e) => {
 });
 $("form").addEventListener("submit", (e) => e.preventDefault());
 
+// Engine errors name parameters; show the field labels instead.
+function readable(message) {
+  const text = message.replace(/\b[a-z]+[A-Z]\w*\b/g, (word) => (LABELS[word] ? `"${LABELS[word]}"` : word));
+  return text.replace("; a zero median requires a zero P90", "; if the best guess is 0, the pessimistic value must be 0 too");
+}
+
+// On narrow screens the assumptions start folded, so results are near the top.
+const narrowScreen = matchMedia("(max-width:820px)");
+const foldAssumptions = () => { $("assumptions").open = !narrowScreen.matches; };
+narrowScreen.addEventListener("change", foldAssumptions);
+foldAssumptions();
+
+let resizeTimer, lastWidth = innerWidth;
+addEventListener("resize", () => {
+  if (innerWidth === lastWidth) return;
+  lastWidth = innerWidth;
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (main) fan(); if (tornadoRows) tornado(tornadoRows); }, 150);
+});
+
 // ---------- Simulation ----------
 
 let worker;
 let main = null;
 let need;
+let sampleRuns;
 
 function run() {
   worker?.terminate();
@@ -109,12 +130,13 @@ function run() {
   $("gap").textContent = "Calculating…";
   $("tornado").textContent = "Calculating…";
   $("tornadoTable").textContent = "";
+  tornadoRows = undefined;
   worker.onerror = () => { $("results").classList.remove("busy"); $("error").textContent = "The simulation failed to run. Try reloading the page."; };
   worker.onmessage = ({ data }) => {
     if (data.type === "main") { main = data.result; $("results").classList.remove("busy"); tiles(); fan(); }
     if (data.type === "gap") gap(data.result);
     if (data.type === "need") { need = data.result; tiles(); }
-    if (data.type === "sensitivity") tornado(data.result);
+    if (data.type === "sensitivity") { sampleRuns = data.runs; tornado(data.result); }
   };
   worker.postMessage(params);
 }
@@ -138,15 +160,16 @@ function gap(g) {
 
 // ---------- Charts ----------
 
-const W = 800;
-const svg = (h, body, label) => `<svg viewBox="0 0 ${W} ${h}" role="img" aria-label="${label}">${body}</svg><div class="tip"></div>`;
+// Charts are drawn at their on-screen width, so text keeps its size on narrow screens.
+const chartWidth = (box) => Math.max(260, Math.round(box.clientWidth) || 800);
+const svg = (W, h, body, label) => `<svg viewBox="0 0 ${W} ${h}" role="img" aria-label="${label}">${body}</svg><div class="tip"></div>`;
 
 function ticks(min, max, count) {
   const raw = (max - min) / count;
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].find((m) => m * mag >= raw) * mag;
   const out = [];
-  for (let v = Math.ceil(min / step) * step; v <= max; v += step) out.push(v);
+  for (let v = Math.ceil(min / step) * step; v <= max; v += step) out.push(v + 0); // + 0 turns -0 into 0
   return out;
 }
 
@@ -154,12 +177,13 @@ function showTip(box, x, y, html) {
   const tip = box.querySelector(".tip");
   tip.innerHTML = html;
   tip.style.display = "block";
-  tip.style.left = `${Math.max(0, Math.min(x + 12, box.clientWidth - tip.offsetWidth))}px`;
-  tip.style.top = `${y + 12}px`;
+  tip.style.left = `${box.scrollLeft + Math.max(0, Math.min(x + 12, box.clientWidth - tip.offsetWidth))}px`;
+  tip.style.top = `${box.scrollTop + y + 12}px`;
 }
 
 function fan() {
-  const data = main.fan, N = main.horizonDays, H = 340, L = 56, R = 16, T = 18, B = 40;
+  const box = $("fan"), W = chartWidth(box), narrow = W < 500;
+  const data = main.fan, N = main.horizonDays, H = narrow ? 260 : 340, L = narrow ? 44 : 56, R = 16, T = 18, B = 40;
   let min = Math.min(0, ...data.map((d) => d.p10)), max = Math.max(0, ...data.map((d) => d.p90));
   if (max === min) max = min + 1;
   const x = (day) => L + (day / N) * (W - L - R);
@@ -168,7 +192,7 @@ function fan() {
 
   let s = "";
   for (const v of ticks(min, max, 5)) s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v.toLocaleString("en")}</text>`;
-  for (const v of ticks(0, N, 6)) s += `<text x="${x(v)}" y="${H - B + 18}" text-anchor="middle">${v}</text>`;
+  for (const v of ticks(0, N, narrow ? 4 : 6)) s += `<text x="${x(v)}" y="${H - B + 18}" text-anchor="middle">${v}</text>`;
   s += `<text x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">Working days since the build started</text>`;
   s += `<path d="${path(data.map((d) => [d.day, d.p90]))}${path([...data].reverse().map((d) => [d.day, d.p10])).replace("M", "L")}Z" fill="var(--band)"/>`;
   s += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--muted)" stroke-width="1.5"/>`;
@@ -178,10 +202,9 @@ function fan() {
   s += `<g class="cross" style="display:none"><line y1="${T}" y2="${H - B}" stroke="var(--ink)" opacity=".35"/><circle r="4.5" fill="var(--blue)" stroke="var(--surface)" stroke-width="2"/></g>`;
   s += `<rect class="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/>`;
 
-  const box = $("fan");
-  box.innerHTML = svg(H, s, "Cumulative net staff-hour equivalents over time: median with the 10th to 90th percentile range");
+  box.innerHTML = svg(W, H, s, "Cumulative net staff-hour equivalents over time: median with the 10th to 90th percentile range");
   const cross = box.querySelector(".cross"), hit = box.querySelector(".hit");
-  hit.onpointermove = (e) => {
+  hit.onpointerdown = hit.onpointermove = (e) => {
     const rect = box.querySelector("svg").getBoundingClientRect();
     const day = (((e.clientX - rect.left) / rect.width) * W - L) / (W - L - R) * N;
     const d = data.reduce((a, b) => (Math.abs(b.day - day) < Math.abs(a.day - day) ? b : a));
@@ -190,47 +213,53 @@ function fan() {
     cross.querySelector("line").setAttribute("x2", x(d.day));
     cross.querySelector("circle").setAttribute("cx", x(d.day));
     cross.querySelector("circle").setAttribute("cy", y(d.p50));
-    showTip(box, e.clientX - rect.left, e.clientY - rect.top, `<b>Day ${d.day}</b><br>P90: ${hours(d.p90)}<br>Median: ${hours(d.p50)}<br>P10: ${hours(d.p10)}`);
+    const boxRect = box.getBoundingClientRect();
+    showTip(box, e.clientX - boxRect.left, e.clientY - boxRect.top, `<b>Day ${d.day}</b><br>P90: ${hours(d.p90)}<br>Median: ${hours(d.p50)}<br>P10: ${hours(d.p10)}`);
   };
-  hit.onpointerleave = () => { cross.style.display = "none"; box.querySelector(".tip").style.display = "none"; };
+  hit.onpointerleave = (e) => { if (e.pointerType === "touch") return; cross.style.display = "none"; box.querySelector(".tip").style.display = "none"; };
 
   $("fanTable").innerHTML = `<table><tr><th>Working day</th><th>P10</th><th>Median</th><th>P90</th></tr>${data.filter((_, i) => i % 10 === 9 || i === data.length - 1)
     .map((d) => `<tr><td>${d.day}</td><td>${hours(d.p10)}</td><td>${hours(d.p50)}</td><td>${hours(d.p90)}</td></tr>`).join("")}</table>`;
 }
 
+let tornadoRows;
+
 function tornado(rows) {
-  const L = 210, R = 40, rowH = 30, T = 8, H = T + rows.length * rowH + 28;
+  tornadoRows = rows;
+  const box = $("tornado"), W = chartWidth(box), narrow = W < 500;
+  // On narrow screens each label sits above its bars instead of beside them.
+  const L = narrow ? 8 : 210, R = narrow ? 8 : 40, labelH = narrow ? 18 : 0, rowH = 30 + labelH, T = 8, H = T + rows.length * rowH + 46;
   const deltas = rows.flatMap((r) => [r.pLo - r.base, r.pHi - r.base]);
   const m = Math.max(0.05, ...deltas.map(Math.abs));
   const x = (d) => L + ((d + m) / (2 * m)) * (W - L - R);
   const points = (d) => `${d > 0 ? "+" : ""}${Math.round(d * 100)}`;
   const value = (key, v) => (ALL.find((f) => f[0] === key)[4] ? pct(v) : num(v));
 
-  let s = "";
+  // The zero line is drawn first, so bars and labels sit on top of it.
+  let s = `<line x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${H - 42}" stroke="var(--muted)" opacity=".5"/>`;
   rows.forEach((r, i) => {
     const y = T + i * rowH;
-    s += `<text x="${L - 10}" y="${y + rowH / 2 + 4}" text-anchor="end">${LABELS[r.key]}</text>`;
+    s += narrow ? `<text x="${L}" y="${y + 13}" style="paint-order:stroke;stroke:var(--surface);stroke-width:6px">${LABELS[r.key]}</text>` : `<text x="${L - 10}" y="${y + rowH / 2 + 4}" text-anchor="end">${LABELS[r.key]}</text>`;
     for (const [delta, color, offset] of [[r.pLo - r.base, "var(--blue)", 4], [r.pHi - r.base, "var(--orange)", 16]]) {
       const x0 = x(0), x1 = x(delta), len = Math.abs(x1 - x0), rad = Math.min(4, len), dir = Math.sign(delta) || 1;
       if (len < 0.5) continue;
       // Rounded at the data end, square at the baseline.
-      s += `<path d="M${x0},${y + offset}H${x1 - dir * rad}Q${x1},${y + offset} ${x1},${y + offset + 5}Q${x1},${y + offset + 10} ${x1 - dir * rad},${y + offset + 10}H${x0}Z" fill="${color}"/>`;
+      const top = y + labelH + offset;
+      s += `<path d="M${x0},${top}H${x1 - dir * rad}Q${x1},${top} ${x1},${top + 5}Q${x1},${top + 10} ${x1 - dir * rad},${top + 10}H${x0}Z" fill="${color}"/>`;
     }
     s += `<rect class="hit" data-i="${i}" x="0" y="${y}" width="${W}" height="${rowH}" fill="transparent"/>`;
   });
-  s += `<line x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${H - 24}" stroke="var(--muted)"/>`;
-  s += `<text x="${x(-m)}" y="${H - 6}">${points(-m)} points</text><text x="${x(0)}" y="${H - 6}" text-anchor="middle">now: ${pct(rows[0].base)}</text><text x="${x(m)}" y="${H - 6}" text-anchor="end">${points(m)} points</text>`;
+  s += `<text x="${x(-m)}" y="${H - 24}">${points(-m)} points</text><text x="${W / 2}" y="${H - 6}" text-anchor="middle">Baseline ${pct(rows[0].base)} (${sampleRuns.toLocaleString("en")}-run sample)</text><text x="${x(m)}" y="${H - 24}" text-anchor="end">${points(m)} points</text>`;
 
-  const box = $("tornado");
-  box.innerHTML = svg(H, s, "How much each input changes the chance of breaking even");
+  box.innerHTML = svg(W, H, s, "How much each input changes the chance of breaking even");
   for (const hit of box.querySelectorAll(".hit")) {
     const r = rows[hit.dataset.i];
-    hit.onpointermove = (e) => {
+    hit.onpointerdown = hit.onpointermove = (e) => {
       const rect = box.getBoundingClientRect();
       showTip(box, e.clientX - rect.left, e.clientY - rect.top,
         `<b>${LABELS[r.key]}</b><br>${value(r.key, r.lo)}: ${pct(r.pLo)} chance<br>${value(r.key, r.hi)}: ${pct(r.pHi)} chance`);
     };
-    hit.onpointerleave = () => { box.querySelector(".tip").style.display = "none"; };
+    hit.onpointerleave = (e) => { if (e.pointerType !== "touch") box.querySelector(".tip").style.display = "none"; };
   }
   $("tornadoTable").innerHTML = `<table><tr><th>Input</th><th>Lower value</th><th>Chance</th><th>Higher value</th><th>Chance</th></tr>${rows
     .map((r) => `<tr><td>${LABELS[r.key]}</td><td>${value(r.key, r.lo)}</td><td>${pct(r.pLo)}</td><td>${value(r.key, r.hi)}</td><td>${pct(r.pHi)}</td></tr>`).join("")}</table>`;

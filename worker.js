@@ -20,5 +20,6 @@ onmessage = ({ data: p }) => {
   postMessage({ type: "main", result: simulate(p) });
   postMessage({ type: "gap", result: gapBreakdown(p) });
   postMessage({ type: "need", result: minRunsPerDayFor(0.8, p) });
-  postMessage({ type: "sensitivity", result: sensitivity(p, ranges(p), Math.min(p.runs, 2000)) });
+  const runs = Math.min(p.runs, 2000);
+  postMessage({ type: "sensitivity", result: sensitivity(p, ranges(p), runs), runs });
 };

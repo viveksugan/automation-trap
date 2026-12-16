@@ -15,8 +15,9 @@ header, main { max-width:1180px; margin:0 auto; padding:20px; }
 h1 { margin:0; font-size:28px; } h2 { font-size:17px; margin:0 0 4px; }
 p { margin:4px 0; } .muted { color:var(--muted); font-size:13px; }
 main { display:grid; grid-template-columns:300px minmax(0,1fr); gap:20px; padding-top:0; }
-@media (max-width:820px) { main { grid-template-columns:1fr; } }
-.card { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+@media (max-width:820px) { main { grid-template-columns:minmax(0,1fr); } }
+aside, #results { min-width:0; }
+.card { min-width:0; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
 .presets { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
 button { font:inherit; font-size:13px; padding:5px 10px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--ink); cursor:pointer; }
 button[aria-pressed="true"] { border-color:var(--blue); box-shadow:inset 0 0 0 1px var(--blue); }
@@ -34,8 +35,19 @@ svg text { fill:var(--muted); font-size:12px; }
 table { border-collapse:collapse; width:100%; font-size:13px; margin-top:8px; }
 th, td { text-align:right; padding:3px 8px; border-bottom:1px solid var(--line); }
 th:first-child, td:first-child { text-align:left; }
-.scroll { max-height:260px; overflow:auto; }
+.scroll { max-width:100%; max-height:260px; overflow:auto; }
+@media (max-width:600px) {
+  header, main { padding-left:12px; padding-right:12px; }
+  .card { padding:12px; }
+  .tile { overflow-wrap:anywhere; }
+}
 #results.busy { opacity:.55; }
+#assumptions > summary { display:none; }
+.chart svg { touch-action:pan-y; }
+@media (max-width:820px) {
+  #assumptions > summary { display:list-item; cursor:pointer; font-weight:600; padding:6px 0; }
+  input { font-size:16px; width:100px; }
+}
 </style>
 </head>
 <body>
@@ -48,7 +60,7 @@ th:first-child, td:first-child { text-align:left; }
   <aside>
     <form class="card" id="form" autocomplete="off">
       <div class="presets" id="presets"></div>
-      <div id="fields"></div>
+      <details id="assumptions" open><summary>Edit assumptions</summary><div id="fields"></div></details>
     </form>
   </aside>
   <section id="results">
@@ -68,7 +80,7 @@ th:first-child, td:first-child { text-align:left; }
       <h2>Which assumption matters most</h2>
       <p class="muted">Change in the chance of breaking even when one input moves.<span class="key" style="background:var(--blue)"></span>Lower input value<span class="key" style="background:var(--orange)"></span>Higher input value</p>
       <div class="chart" id="tornado">Calculating&hellip;</div>
-      <details><summary class="muted">Show as table</summary><div id="tornadoTable"></div></details>
+      <details><summary class="muted">Show as table</summary><div class="scroll" id="tornadoTable"></div></details>
     </div>
   </section>
 </main>
