@@ -6,6 +6,7 @@ const FIELDS = {
   "The manual task": [
     ["minutesPerRun", "Minutes per run", 0, 1440],
     ["runsPerDay", "Runs per working day", 0, 1000],
+    ["horizonYears", "Planning horizon (years)", 1, 10],
   ],
   "Building it": [
     ["buildBestHours", "Build hours, best guess", 0, 10000],
@@ -28,7 +29,6 @@ const FIELDS = {
     ["runningCostPerYear", "Running costs per year (EUR)", 0, 10000000],
   ],
   "Simulation": [
-    ["horizonYears", "Horizon (years)", 1, 10],
     ["workdaysPerYear", "Working days per year", 1, 365],
     ["runs", "Simulated futures", 100, 20000],
     ["seed", "Random seed", 0, 4294967295],
@@ -45,14 +45,44 @@ const num = (x) => Number(x.toPrecision(3)).toLocaleString("en");
 
 // ---------- Inputs ----------
 
-$("fields").innerHTML = Object.entries(FIELDS).map(([group, fields]) =>
-  `<fieldset><legend>${group}</legend>${fields.map(([key, label, min, max]) =>
-    `<label for="${key}">${label}<input id="${key}" type="number" min="${min}" max="${max}" step="${["runs", "seed", "workdaysPerYear", "downtimeDays"].includes(key) ? "1" : "any"}" required></label>`).join("")}</fieldset>`).join("");
+const HELP = {
+  minutesPerRun: "How long a person takes to complete the task once.",
+  runsPerDay: "For monthly tasks, divide annual runs by working days.",
+  horizonYears: "How long you are willing to wait to recover the investment.",
+  buildBestHours: "Typical total development and testing effort (median).",
+  buildP90Hours: "An estimate you expect to exceed only 1 time in 10; at least the typical effort.",
+  buildHoursPerDay: "Time available to build each working day; 0 assumes instant launch after the cost is booked.",
+  pNeverShips: "Chance development is abandoned before the automation goes live.",
+  exceptionRate: "Share of all runs that still require the full manual task.",
+  residualMinutesPerRun: "Time to check or trigger each successfully automated run.",
+  upkeepHoursPerMonth: "Routine monitoring and updates, excluding repairs.",
+  breaksPerYear: "Expected failures per year while operational.",
+  fixBestHours: "Typical effort to repair one failure (median).",
+  fixP90Hours: "Repair effort you expect to exceed only 1 time in 10.",
+  downtimeDays: "Working days per failure when the task returns to manual work.",
+  pRetiredPerYear: "Annual chance the automation is no longer needed or usable.",
+  hourlyCost: "Staff capacity value, not necessarily money saved; 0 for time only.",
+  runningCostPerYear: "Licences, infrastructure or API fees per operational year.",
+  workdaysPerYear: "Working days used to convert years and months into model time.",
+  runs: "Number of possible futures to sample.",
+  seed: "Random-number starting point; identical settings reproduce the same results."
+};
+$("fields").innerHTML = Object.entries(FIELDS).map(([group, fields], i) => {
+  const section = `<fieldset><legend>${group}</legend>${fields.map(([key, label, min, max]) =>
+    `<label for="${key}">${label}<input id="${key}" aria-describedby="help-${key}" type="number" min="${min}" max="${max}" step="${["runs", "seed", "workdaysPerYear", "downtimeDays"].includes(key) ? "1" : "any"}" required></label><p class="field-help" id="help-${key}">${HELP[key]}</p>`).join("")}</fieldset>`;
+  return i === 0 ? section : `<details class="field-group"${i === 1 ? " open" : ""}><summary>${group}</summary>${section}</details>`;
+}).join("");
 
 function setInputs(values) {
   for (const [key, , , , isPct] of ALL) $(key).value = ["runs", "seed", "workdaysPerYear", "downtimeDays"].includes(key) ? values[key] : Number((values[key] * (isPct ? 100 : 1)).toPrecision(4));
 }
 
+const PRESET_NOTES = {
+  "Personal script": "A frequent, small repetitive task automated with a personal script.",
+  "RPA bot on a supplier portal": "A bot that depends on a changing third-party portal.",
+  "Monthly report": "A time-consuming task that happens only twelve times a year.",
+  "LLM document processing": "A language-model workflow with review, exceptions and API costs."
+};
 let preset = "Personal script";
 // Keep exact preset values (e.g. 12/220 runs per day) until the field is edited.
 let params = { ...DEFAULTS };
@@ -68,26 +98,28 @@ for (const name of Object.keys(PRESETS)) {
 }
 function markPreset() {
   for (const b of $("presets").children) b.setAttribute("aria-pressed", String(b.textContent === preset));
+  $("scenario-note").textContent = preset ? PRESET_NOTES[preset] : "Custom scenario — estimates update automatically after valid edits.";
 }
 
 $("form").addEventListener("input", (e) => {
   const field = ALL.find((f) => f[0] === e.target.id);
   if (!field) return;
   dirty.add(field[0]);
+  $("status").textContent = "Checking your edits…";
   preset = null;
   markPreset();
   clearTimeout(timer);
   timer = setTimeout(() => {
     const bad = ALL.find(([key]) => !$(key).validity.valid);
     $("error").textContent = bad ? `Check "${bad[1]}": enter a ${$(bad[0]).step === "1" ? "whole " : ""}number from ${bad[2]} to ${bad[3]}. Results show the last valid inputs.` : "";
-    if (bad) return;
+    if (bad) { $("status").textContent = "Results not updated — check inputs."; return; }
     const candidate = { ...params };
     for (const key of dirty) {
       const field = ALL.find((f) => f[0] === key);
       candidate[key] = Number($(key).value) / (field[4] ? 100 : 1);
     }
     try { validateParams(candidate); }
-    catch (err) { $("error").textContent = readable(err.message) + " Results show the last valid inputs."; return; }
+    catch (err) { $("error").textContent = readable(err.message) + " Results show the last valid inputs."; $("status").textContent = "Results not updated — check inputs."; return; }
     params = candidate;
     dirty.clear();
     run();
@@ -102,7 +134,7 @@ function readable(message) {
 }
 
 // On narrow screens the assumptions start folded, so results are near the top.
-const narrowScreen = matchMedia("(max-width:820px)");
+const narrowScreen = matchMedia("(max-width:900px)");
 const foldAssumptions = () => { $("assumptions").open = !narrowScreen.matches; };
 narrowScreen.addEventListener("change", foldAssumptions);
 foldAssumptions();
@@ -127,35 +159,45 @@ function run() {
   worker = new Worker("worker.js", { type: "module" });
   need = undefined;
   $("results").classList.add("busy");
+  $("status").textContent = "Simulating possible futures…";
+  $("fan-insight").textContent = "Calculating…";
+  $("sensitivity-insight").textContent = "Calculating…";
   $("gap").textContent = "Calculating…";
   $("tornado").textContent = "Calculating…";
   $("tornadoTable").textContent = "";
   tornadoRows = undefined;
-  worker.onerror = () => { $("results").classList.remove("busy"); $("error").textContent = "The simulation failed to run. Try reloading the page."; };
+  worker.onerror = () => { $("results").classList.remove("busy"); $("error").textContent = "The simulation failed to run. Try reloading the page."; $("status").textContent = "Simulation failed."; };
   worker.onmessage = ({ data }) => {
-    if (data.type === "main") { main = data.result; $("results").classList.remove("busy"); tiles(); fan(); }
+    if (data.type === "main") { main = data.result; $("results").classList.remove("busy"); tiles(); fan(); if (!dirty.size) $("status").textContent = "Outlook ready; comparing assumptions…"; }
     if (data.type === "gap") gap(data.result);
     if (data.type === "need") { need = data.result; tiles(); }
-    if (data.type === "sensitivity") { sampleRuns = data.runs; tornado(data.result); }
+    if (data.type === "sensitivity") { sampleRuns = data.runs; tornado(data.result); if (!dirty.size) $("status").textContent = "Results up to date."; }
   };
   worker.postMessage(params);
 }
 
 function tiles() {
   const r = main, p = r.params, net = r.netHoursAtHorizon;
-  const tile = (label, value, note) => `<div class="tile">${label}<b>${value}</b><span class="muted">${note}</span></div>`;
-  const euro = p.hourlyCost > 0 ? `Median net capacity value about €${Math.round(net.p50 * p.hourlyCost).toLocaleString("en")} (not cash)` : "Time only";
+  const tile = (label, value, note, cls = "") => `<div class="tile ${cls}"><span class="tile-label">${label}</span><b>${value}</b><span class="muted">${note}</span></div>`;
+  const euro = p.hourlyCost > 0 ? ` Median net capacity value: €${Math.round(net.p50 * p.hourlyCost).toLocaleString("en")} (not cash).` : "";
+  const reached = Math.round(r.pBreakEven * p.runs);
+  $("result-context").textContent = `${p.horizonYears}-year horizon · ${p.runs.toLocaleString("en")} simulated futures`;
   $("tiles").innerHTML =
-    tile("Chance of breaking even", pct(r.pBreakEven), `within ${p.horizonYears} years; ${pct(r.pEndProfitable)} end ahead`) +
-    tile("Median break-even", days(r.breakEvenDays.p50), `working days, among those that do; naive answer: ${days(r.naiveBreakEvenDays)}`) +
-    tile("Net staff-hour equivalents at the end", hours(net.p50), `1 in 10 below ${hours(net.p10)}, 1 in 10 above ${hours(net.p90)}. ${euro}`) +
-    tile("Runs a day for an 80% chance", need === undefined ? "…" : need === null ? "Target not reached" : num(need), `you have ${num(p.runsPerDay)}; search up to 1,000/day`);
+    `<div class="tile primary"><span class="tile-label">Chance of breaking even within ${p.horizonYears} years</span><b>${pct(r.pBreakEven)}</b>
+    <span class="muted">${reached.toLocaleString("en")} of ${p.runs.toLocaleString("en")} simulated futures recover their investment at least once under these assumptions.</span>
+    <div class="prob-track" aria-hidden="true"><span style="width:${r.pBreakEven * 100}%"></span></div>
+    <div class="prob-labels"><span>Reach break-even: ${pct(r.pBreakEven)}</span><span>Do not: ${pct(1-r.pBreakEven)}</span></div>
+    <p class="muted" style="margin-top:10px">${pct(r.pEndProfitable)} end ahead at the horizon. Reaching break-even once does not guarantee staying ahead.</p></div>` +
+    tile("When does it pay back?", Number.isFinite(r.breakEvenDays.p50) ? days(r.breakEvenDays.p50) : "Not reached", `Median in working days, only among futures that reach break-even; naive answer: ${days(r.naiveBreakEvenDays)}.`) +
+    tile("Net capacity at the horizon", hours(net.p50), `Median staff-hour equivalents. Middle 80%: ${hours(net.p10)} to ${hours(net.p90)}.${euro}`) +
+    tile("How often would the task need to run?", need === undefined ? "Calculating…" : need === null ? "80% target not reached" : `${num(need)} runs/day`,
+    need === null ? `Even the search up to 1,000 runs/day did not find an 80% chance with other assumptions fixed. Review the risks, not just task frequency. The search uses 2,000 simulated futures per estimate.` : `Estimated frequency needed for an 80% chance of breaking even, holding everything else fixed. Current: ${num(p.runsPerDay)} runs/day. Search: 0.01–1,000/day, using 2,000 simulated futures per estimate.`, "target");
+  $("fan-insight").textContent = `At the end of ${p.horizonYears} years, approximately 1 in 10 simulated outcomes are below ${hours(net.p10)} and 1 in 10 above ${hours(net.p90)}. This spread reflects the assumptions, not guaranteed bounds.`;
 }
 
 function gap(g) {
-  $("gap").textContent = !Number.isFinite(g.full) || !Number.isFinite(g.calendarOnly)
-    ? `The naive answer is ${days(g.naive)}. No break-even within the horizon, so the gap cannot be split.`
-    : `Naive: ${days(g.naive)}. With build scheduling alone: ${days(g.calendarOnly)}. With all assumptions: ${days(g.full)} (median among futures that reach break-even). These are scenario comparisons, not causal contributions.`;
+  const valid = Number.isFinite(g.full) && Number.isFinite(g.calendarOnly);
+  $("gap").innerHTML = `<div class="comparison"><div><span class="muted">Perfect-world estimate</span><strong>${days(g.naive)}</strong></div><div><span class="muted">With build scheduling</span><strong>${days(g.calendarOnly)}</strong></div><div><span class="muted">With all modeled risks</span><strong>${days(g.full)}</strong></div></div><p class="muted">${valid ? "The full-model median includes only futures that break even. These are scenario comparisons, not causal contributions." : "At least one scenario has no finite break-even estimate, so a delay cannot be compared directly."} All times are working days.</p>`;
 }
 
 // ---------- Charts ----------
@@ -197,7 +239,7 @@ function fan() {
   s += `<path d="${path(data.map((d) => [d.day, d.p90]))}${path([...data].reverse().map((d) => [d.day, d.p10])).replace("M", "L")}Z" fill="var(--band)"/>`;
   s += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--muted)" stroke-width="1.5"/>`;
   const naive = main.naiveBreakEvenDays;
-  if (naive <= N) s += `<line x1="${x(naive)}" x2="${x(naive)}" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-dasharray="4 4"/><text x="${x(naive) + (naive > N * 0.8 ? -6 : 6)}" y="${T - 4}" text-anchor="${naive > N * 0.8 ? "end" : "start"}">Naive break-even</text>`;
+  if (naive <= N) s += `<line x1="${x(naive)}" x2="${x(naive)}" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-dasharray="4 4"/><text x="${x(naive) + (naive > N * 0.8 ? -6 : 6)}" y="${T - 4}" text-anchor="${naive > N * 0.8 ? "end" : "start"}">Simple estimate</text>`;
   s += `<path d="${path(data.map((d) => [d.day, d.p50]))}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round"/>`;
   s += `<g class="cross" style="display:none"><line y1="${T}" y2="${H - B}" stroke="var(--ink)" opacity=".35"/><circle r="4.5" fill="var(--blue)" stroke="var(--surface)" stroke-width="2"/></g>`;
   s += `<rect class="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/>`;
@@ -214,7 +256,7 @@ function fan() {
     cross.querySelector("circle").setAttribute("cx", x(d.day));
     cross.querySelector("circle").setAttribute("cy", y(d.p50));
     const boxRect = box.getBoundingClientRect();
-    showTip(box, e.clientX - boxRect.left, e.clientY - boxRect.top, `<b>Day ${d.day}</b><br>P90: ${hours(d.p90)}<br>Median: ${hours(d.p50)}<br>P10: ${hours(d.p10)}`);
+    showTip(box, e.clientX - boxRect.left, e.clientY - boxRect.top, `<b>Day ${d.day}</b><br>Upper 10%: ${hours(d.p90)}<br>Median: ${hours(d.p50)}<br>Lower 10%: ${hours(d.p10)}`);
   };
   hit.onpointerleave = (e) => { if (e.pointerType === "touch") return; cross.style.display = "none"; box.querySelector(".tip").style.display = "none"; };
 
@@ -229,6 +271,9 @@ function tornado(rows) {
   const box = $("tornado"), W = chartWidth(box), narrow = W < 500;
   // On narrow screens each label sits above its bars instead of beside them.
   const L = narrow ? 8 : 210, R = narrow ? 8 : 40, labelH = narrow ? 18 : 0, rowH = 30 + labelH, T = 8, H = T + rows.length * rowH + 46;
+  const top = rows[0];
+  const maxShift = Math.max(...rows.flatMap(r => [Math.abs(r.pHi - r.base), Math.abs(r.pLo - r.base)]));
+  $("sensitivity-insight").textContent = maxShift < .005 ? "None of the tested changes moves the estimated chance by a full percentage point. This does not mean other changes or combinations have no effect." : `Start with ${LABELS[top.key].toLowerCase()}: the tested lower and higher values give a ${pct(top.pLo)} and ${pct(top.pHi)} chance, versus ${pct(top.base)} in the baseline sample. This is a local sensitivity check, not a causal ranking.`;
   const deltas = rows.flatMap((r) => [r.pLo - r.base, r.pHi - r.base]);
   const m = Math.max(0.05, ...deltas.map(Math.abs));
   const x = (d) => L + ((d + m) / (2 * m)) * (W - L - R);

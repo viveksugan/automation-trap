@@ -21,6 +21,10 @@ With build scheduling alone the deterministic estimate is 116 days; with the ful
 
 These figures are conditional on the inputs. The simulation carries the uncertainty in your assumptions through to the result; it does not prove the assumptions right.
 
+## Explore the interactive dashboard
+
+Choose an example scenario, then edit the task frequency, effort and planning horizon. Additional assumptions are grouped by development, operation, costs and simulation settings. The outlook explains how many simulated futures recover their investment, how long successful futures take, and how much capacity is gained or lost. Compare the simple estimate with the full model, then use the sensitivity chart to decide which assumptions deserve better evidence. All results update automatically after valid edits.
+
 ## Presets
 
 Each preset changes a few inputs from the defaults (see `presets.js`). Results from `npm run presets` (5,000 runs, seed 42, 3-year horizon):
