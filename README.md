@@ -57,6 +57,14 @@ npm test          # automated tests
 npm run presets   # results for the four presets
 ```
 
+For the optional browser regression suite (also run in GitHub Actions):
+
+```sh
+npm install --no-save --package-lock=false playwright@1.58.2
+npx playwright install chromium
+npm run test:browser
+```
+
 The engine (`engine.js`) is plain JavaScript with no DOM access, so the same file runs in Node and in the browser:
 
 ```js

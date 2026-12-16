@@ -177,8 +177,8 @@ function showTip(box, x, y, html) {
   const tip = box.querySelector(".tip");
   tip.innerHTML = html;
   tip.style.display = "block";
-  tip.style.left = `${Math.max(0, Math.min(x + 12, box.clientWidth - tip.offsetWidth))}px`;
-  tip.style.top = `${y + 12}px`;
+  tip.style.left = `${box.scrollLeft + Math.max(0, Math.min(x + 12, box.clientWidth - tip.offsetWidth))}px`;
+  tip.style.top = `${box.scrollTop + y + 12}px`;
 }
 
 function fan() {
@@ -213,7 +213,8 @@ function fan() {
     cross.querySelector("line").setAttribute("x2", x(d.day));
     cross.querySelector("circle").setAttribute("cx", x(d.day));
     cross.querySelector("circle").setAttribute("cy", y(d.p50));
-    showTip(box, e.clientX - rect.left, e.clientY - rect.top, `<b>Day ${d.day}</b><br>P90: ${hours(d.p90)}<br>Median: ${hours(d.p50)}<br>P10: ${hours(d.p10)}`);
+    const boxRect = box.getBoundingClientRect();
+    showTip(box, e.clientX - boxRect.left, e.clientY - boxRect.top, `<b>Day ${d.day}</b><br>P90: ${hours(d.p90)}<br>Median: ${hours(d.p50)}<br>P10: ${hours(d.p10)}`);
   };
   hit.onpointerleave = (e) => { if (e.pointerType === "touch") return; cross.style.display = "none"; box.querySelector(".tip").style.display = "none"; };
 
@@ -234,10 +235,11 @@ function tornado(rows) {
   const points = (d) => `${d > 0 ? "+" : ""}${Math.round(d * 100)}`;
   const value = (key, v) => (ALL.find((f) => f[0] === key)[4] ? pct(v) : num(v));
 
-  let s = "";
+  // The zero line is drawn first, so bars and labels sit on top of it.
+  let s = `<line x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${H - 42}" stroke="var(--muted)" opacity=".5"/>`;
   rows.forEach((r, i) => {
     const y = T + i * rowH;
-    s += narrow ? `<text x="${L}" y="${y + 13}">${LABELS[r.key]}</text>` : `<text x="${L - 10}" y="${y + rowH / 2 + 4}" text-anchor="end">${LABELS[r.key]}</text>`;
+    s += narrow ? `<text x="${L}" y="${y + 13}" style="paint-order:stroke;stroke:var(--surface);stroke-width:6px">${LABELS[r.key]}</text>` : `<text x="${L - 10}" y="${y + rowH / 2 + 4}" text-anchor="end">${LABELS[r.key]}</text>`;
     for (const [delta, color, offset] of [[r.pLo - r.base, "var(--blue)", 4], [r.pHi - r.base, "var(--orange)", 16]]) {
       const x0 = x(0), x1 = x(delta), len = Math.abs(x1 - x0), rad = Math.min(4, len), dir = Math.sign(delta) || 1;
       if (len < 0.5) continue;
@@ -247,7 +249,6 @@ function tornado(rows) {
     }
     s += `<rect class="hit" data-i="${i}" x="0" y="${y}" width="${W}" height="${rowH}" fill="transparent"/>`;
   });
-  s += `<line x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${H - 42}" stroke="var(--muted)" opacity=".5"/>`;
   s += `<text x="${x(-m)}" y="${H - 24}">${points(-m)} points</text><text x="${W / 2}" y="${H - 6}" text-anchor="middle">Baseline ${pct(rows[0].base)} (${sampleRuns.toLocaleString("en")}-run sample)</text><text x="${x(m)}" y="${H - 24}" text-anchor="end">${points(m)} points</text>`;
 
   box.innerHTML = svg(W, H, s, "How much each input changes the chance of breaking even");
