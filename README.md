@@ -23,7 +23,7 @@ These figures are conditional on the inputs. The simulation carries the uncertai
 
 ## Explore the interactive dashboard
 
-Choose an example scenario, then edit the task frequency, effort and planning horizon. Additional assumptions are grouped by development, operation, costs and simulation settings. The outlook explains how many simulated futures recover their investment, how long successful futures take, and how much capacity is gained or lost. Compare the simple estimate with the full model, then use the sensitivity chart to decide which assumptions deserve better evidence. All results update automatically after valid edits.
+Choose an example scenario, then edit the task frequency, effort and planning horizon. Additional assumptions are grouped by development, operation, costs and simulation settings. The outlook explains how many simulated futures recover their investment, how long successful futures take, and how much capacity is gained or lost. Compare the simple estimate with the full model, then use the sensitivity chart to decide which assumptions deserve better evidence. All results update automatically after valid edits. Drag sliders to explore core assumptions, save any current outlook as a baseline for comparison with another scenario, and scrub the chart timeline to inspect the outcome range at a chosen working day. The light/dark theme switch remembers your preference on the device; the pinned baseline lasts for the current page session.
 
 ## Presets
 

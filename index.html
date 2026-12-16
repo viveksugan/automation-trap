@@ -4,14 +4,42 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Automation Trap</title>
+<script>
+  // Apply the stored theme before painting; storage is optional.
+  try {
+    const saved = localStorage.getItem("automation-trap-theme");
+    if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+  } catch {}
+</script>
 <style>
 :root { color-scheme:light; --bg:#f4f6f7; --surface:#fff; --ink:#192b35; --muted:#52636d; --line:#dce4e8; --blue:#176c78; --orange:#b9572b; --band:rgba(23,108,120,.18); --accent:#e7f2f1; --danger:#9a3426; --shadow:0 2px 6px rgba(20,40,50,.04); }
-@media (prefers-color-scheme:dark) { :root { color-scheme:dark; --bg:#111a20; --surface:#1b282f; --ink:#edf4f5; --muted:#b0c1ca; --line:#354850; --blue:#68c4cb; --orange:#ffa477; --band:rgba(104,196,203,.22); --accent:#203d40; --danger:#ffac9e; --shadow:none; } }
+@media (prefers-color-scheme:dark) { :root:not([data-theme]) { color-scheme:dark; --bg:#111a20; --surface:#1b282f; --ink:#edf4f5; --muted:#b0c1ca; --line:#354850; --blue:#68c4cb; --orange:#ffa477; --band:rgba(104,196,203,.22); --accent:#203d40; --danger:#ffac9e; --shadow:none; } }
+:root[data-theme="dark"] { color-scheme:dark; --bg:#111a20; --surface:#1b282f; --ink:#edf4f5; --muted:#b0c1ca; --line:#354850; --blue:#68c4cb; --orange:#ffa477; --band:rgba(104,196,203,.22); --accent:#203d40; --danger:#ffac9e; --shadow:none; }
 * { box-sizing:border-box; }
 body { margin:0; font:15px/1.55 system-ui,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
 header, main, footer { max-width:1340px; margin:0 auto; padding:24px 32px; }
 header { padding-top:34px; padding-bottom:22px; }
 .brand { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:16px; }
+.brand-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }
+#theme-toggle { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
+#theme-symbol { font-size:18px; line-height:1; }
+input[type=range] { width:100%; min-height:32px; padding:0; border:0; background:transparent; accent-color:var(--blue); cursor:pointer; }
+.range-ends { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; margin:-2px 0 7px; }
+.quick-note { color:var(--blue); font-size:12px; margin:4px 0 8px; }
+.compare-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; justify-content:space-between; margin-bottom:12px; }
+.compare-toolbar h2 { margin:0; }
+.compare-actions { display:flex; gap:6px; flex-wrap:wrap; }
+button:disabled { opacity:.5; cursor:not-allowed; }
+#baseline-compare { border-top:1px solid var(--line); padding-top:12px; }
+#baseline-compare[hidden] { display:none; }
+.compare-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:10px 0; }
+.compare-grid div { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; min-width:0; overflow-wrap:anywhere; }
+.compare-grid strong { display:block; font-size:25px; font-variant-numeric:tabular-nums; }
+#compare-delta { color:var(--blue); font-weight:650; }
+#timeline { background:var(--bg); padding:12px; border-radius:9px; margin:10px 0; }
+#timeline label { margin:0 0 4px; }
+#timeline-output { font-size:13px; font-variant-numeric:tabular-nums; }
+.chart .hit { cursor:crosshair; }
 .brand strong { font-size:14px; letter-spacing:.04em; }
 a { color:var(--blue); text-underline-offset:3px; }
 h1 { margin:0; font-size:clamp(30px,4.4vw,48px); line-height:1.12; letter-spacing:-.04em; max-width:800px; }
@@ -84,12 +112,17 @@ footer { border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
   .comparison { grid-template-columns:1fr; }
   .comparison div { display:flex; gap:12px; align-items:center; justify-content:space-between; }
 }
-@media (prefers-reduced-motion:no-preference) { button { transition:background .12s,border-color .12s; } }
+@media (prefers-reduced-motion:no-preference) {
+  button { transition:background .16s,border-color .16s,transform .12s; }
+  button:not(:disabled):active { transform:scale(.97); }
+  .tile.updated { animation:result-in .28s ease-out; }
+  @keyframes result-in { from { opacity:.55; transform:translateY(3px); } to { opacity:1; transform:none; } }
+}
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><strong>The Automation Trap</strong><a href="#method">How the model works</a></div>
+  <div class="brand"><strong>The Automation Trap</strong><div class="brand-actions"><a href="#method">How the model works</a><button type="button" id="theme-toggle"><span id="theme-symbol" aria-hidden="true">☀</span><span id="theme-label">Light mode</span></button></div></div>
   <h1>Is this automation worth building?</h1>
   <p class="intro">A quick calculation assumes everything goes to plan. Explore how build delays, maintenance and unexpected failures change the chance of earning back your time.</p>
 </header>
@@ -108,11 +141,24 @@ footer { border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
   <section id="results" aria-labelledby="results-title">
     <div class="result-heading"><h2 id="results-title">Your automation outlook</h2><p id="result-context" class="muted"></p></div>
     <div class="tiles" id="tiles" aria-live="polite"></div>
+    <div class="card" id="compare-card">
+      <div class="compare-toolbar"><h2>Compare a what-if scenario</h2><div class="compare-actions"><button type="button" id="pin-baseline" disabled>Save as baseline</button><button type="button" id="clear-baseline" hidden>Clear</button></div></div>
+      <p class="muted" id="compare-help">Save the current outlook, then choose a different scenario or move a slider to see what changes.</p>
+      <div id="baseline-compare" hidden aria-live="polite">
+        <div class="compare-grid"><div><span class="muted" id="baseline-name"></span><strong id="baseline-chance"></strong><p id="baseline-net" class="muted"></p></div><div><span class="muted" id="current-name"></span><strong id="current-chance"></strong><p id="current-net" class="muted"></p></div></div>
+        <p id="compare-delta"></p><p class="muted" id="compare-context"></p>
+      </div>
+    </div>
     <div class="card">
       <h2>How much time could you gain or lose?</h2>
       <p class="muted">Net staff-hour equivalents: time saved minus time spent, with running costs converted to staff hours. Values above zero mean the automation is ahead.</p>
       <div class="chart-key"><span><span class="key" style="background:var(--blue)"></span>Median outcome</span><span><span class="key" style="background:var(--band)"></span>Middle 80% of outcomes at each day (P10–P90)</span></div>
       <div class="chart" id="fan"></div>
+      <div id="timeline" hidden>
+        <label for="timeline-slider">Explore the timeline <span id="timeline-day"></span></label>
+        <input type="range" id="timeline-slider" min="0" max="1" value="0" step="1" aria-describedby="timeline-output">
+        <p id="timeline-output"></p>
+      </div>
       <p class="callout" id="fan-insight">Calculating…</p>
       <details><summary>Show as table</summary><div class="scroll" id="fanTable"></div></details>
     </div>
