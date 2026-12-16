@@ -29,17 +29,19 @@ try {
   await page.goto(url);
   const theme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
   const contrast = () => page.evaluate(() => {
-    const css = getComputedStyle(document.documentElement);
-    const lum = hex => {
-      const c = hex.trim().slice(1).match(/../g).map(x => parseInt(x, 16) / 255)
-        .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
-      return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+    const lum = rgb => {
+      const c = rgb.match(/[\d.]+/g).slice(0,3).map(v => Number(v)/255)
+        .map(v => v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+      return .2126*c[0]+.7152*c[1]+.0722*c[2];
     };
-    const a = lum(css.getPropertyValue("--muted")), b = lum(css.getPropertyValue("--surface"));
-    return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    const a=lum(getComputedStyle(document.querySelector("#fan svg .axis-number")).fill);
+    const b=lum(getComputedStyle(document.querySelector("#fan").parentElement).backgroundColor);
+    return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
   });
+  const medianColor = () => page.locator("#fan .median-line").evaluate(el=>getComputedStyle(el).stroke);
   assert.equal(await theme(), "dark");
   assert.ok(await contrast() >= 4.5);
+  assert.equal(await medianColor(), "rgb(56, 189, 248)");
   assert.equal(await page.locator("#pin-baseline").isEnabled(), true);
   assert.equal(await page.locator("#clear-baseline").isVisible(), false);
   assert.equal(await page.locator("#baseline-compare").isVisible(), false);
@@ -50,6 +52,7 @@ try {
   await page.getByRole("button", { name: "Switch to light mode" }).click();
   assert.equal(await theme(), "light");
   assert.ok(await contrast() >= 4.5);
+  assert.equal(await medianColor(), "rgb(2, 132, 199)");
   await page.reload();
   assert.equal(await theme(), "light");
   await page.getByRole("button", { name: "Switch to dark mode" }).click();
@@ -66,7 +69,12 @@ try {
   await page.getByText("Model assumptions and limitations", { exact: true }).click();
   assert.ok(await page.getByText("The presets are illustrative", { exact: false }).isVisible());
   await page.getByText("Model assumptions and limitations", { exact: true }).click();
-  console.log("PASS default results, science communication, and charts");
+  assert.ok(await page.locator("#fan .loss-zone").isVisible());
+  assert.equal(await page.locator("#fan .end-label").count(), 4);
+  assert.ok(await page.locator('#tornado .sensitivity-bar[data-direction="gain"]').count() > 0);
+  assert.ok(await page.locator('#tornado .sensitivity-bar[data-direction="loss"]').count() > 0);
+  assert.ok(await page.locator('#tornado .bar-number').count() >= 2);
+  console.log("PASS editorial chart layers, signed sensitivity bars, direct labels");
   await page.locator("#fan .hit").hover();
   assert.ok(await page.locator("#fan .tip").isVisible());
   console.log("PASS chart tooltip");
@@ -77,10 +85,10 @@ try {
   assert.equal(await page.locator("#timeline-p50").innerText(), "89 h");
   await page.getByRole("button", { name: "Day 90", exact: true }).click();
   assert.ok(Math.abs(Number((await page.locator("#timeline-day").innerText()).split(" ")[1]) - 90) <= 4);
-  const cx = await page.locator("#fan .cross circle").getAttribute("cx");
+  const cx = await page.locator("#fan .cross-median").getAttribute("cx");
   await page.getByRole("button", { name: "Year 1", exact: true }).click();
   assert.equal(await page.locator("#timeline-day").innerText(), "Day 220");
-  assert.notEqual(await page.locator("#fan .cross circle").getAttribute("cx"), cx);
+  assert.notEqual(await page.locator("#fan .cross-median").getAttribute("cx"), cx);
   await page.getByRole("button", { name: "Median break-even", exact: true }).click();
   assert.ok(Math.abs(Number((await page.locator("#timeline-day").innerText()).split(" ")[1]) - 171) <= 4);
   console.log("PASS linked milestone markers");
@@ -140,6 +148,7 @@ try {
   await page.setViewportSize({ width: 320, height: 720 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "320px layout must fit");
   await page.waitForFunction(chartsFit, null, { timeout: 10000 });
+  assert.ok(await page.locator("#fan svg").evaluate(svg=>[...svg.querySelectorAll(".end-label")].every(el=>{const b=el.getBBox();return b.x>=0&&b.x+b.width<=svg.viewBox.baseVal.width+1;})), "end labels must fit at 320px");
   console.log("PASS mobile layout at 375px and 320px with expanded data tables");
   await page.getByRole("button", { name: "Clear", exact: true }).click();
   assert.equal(await page.locator("#baseline-compare").isVisible(), false);
