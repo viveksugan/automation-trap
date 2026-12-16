@@ -1,6 +1,6 @@
 // The Automation Trap: reference simulation engine.
 // Pure functions, no DOM. Works in the browser (ES module) and in Node (>=14).
-// All time quantities are in HOURS unless the name says otherwise.
+// Time is in hours unless otherwise named; net results include direct costs in staff-hour equivalents.
 
 // ---------- Random numbers ----------
 
@@ -75,6 +75,34 @@ export const DEFAULTS = {
   seed: 42,
 };
 
+// Validate both public simulations and direct API callers (UI constraints alone are insufficient).
+export function validateParams(p) {
+  for (const key of ["minutesPerRun", "runsPerDay", "buildBestHours", "buildP90Hours",
+    "buildHoursPerDay", "residualMinutesPerRun", "upkeepHoursPerMonth", "breaksPerYear",
+    "fixBestHours", "fixP90Hours", "downtimeDays", "hourlyCost", "runningCostPerYear"]) {
+    if (!Number.isFinite(p[key]) || p[key] < 0) throw new RangeError(`${key} must be a finite nonnegative number.`);
+  }
+  for (const key of ["pNeverShips", "exceptionRate", "pRetiredPerYear"]) {
+    if (!Number.isFinite(p[key]) || p[key] < 0 || p[key] > 1) throw new RangeError(`${key} must be between 0 and 1.`);
+  }
+  for (const [best, pessimistic] of [["buildBestHours", "buildP90Hours"], ["fixBestHours", "fixP90Hours"]]) {
+    if (p[pessimistic] < p[best] || (p[best] === 0 && p[pessimistic] !== 0))
+      throw new RangeError(`${pessimistic} must be at least ${best}; a zero median requires a zero P90.`);
+  }
+  if (p.runningCostPerYear > 0 && p.hourlyCost === 0)
+    throw new RangeError("A positive annual running cost requires a positive hourly staff cost.");
+  if (!Number.isInteger(p.downtimeDays)) throw new RangeError("Downtime must be a whole number of working days.");
+  if (!Number.isInteger(p.workdaysPerYear) || p.workdaysPerYear < 1 || p.workdaysPerYear > 365)
+    throw new RangeError("Working days per year must be an integer from 1 to 365.");
+  if (!Number.isFinite(p.horizonYears) || p.horizonYears <= 0 || p.horizonYears > 10 || Math.round(p.horizonYears * p.workdaysPerYear) < 1)
+    throw new RangeError("Horizon must include at least one working day and be at most 10 years.");
+  if (!Number.isInteger(p.runs) || p.runs < 1 || p.runs > 20000)
+    throw new RangeError("Simulation count must be an integer from 1 to 20,000.");
+  if (!Number.isInteger(p.seed) || p.seed < 0 || p.seed > 4294967295)
+    throw new RangeError("Seed must be an unsigned 32-bit integer.");
+  return p;
+}
+
 // ---------- The naive (xkcd-style) answer ----------
 
 export function naiveBreakEvenDays(p) {
@@ -95,7 +123,7 @@ export function simulateOne(p, rng) {
   // If it never ships, assume the build was abandoned somewhere between 30% and 100% of the way through.
   const spendHours = ships ? buildHours : buildHours * (0.3 + 0.7 * rng());
 
-  // Breakages are a Poisson process per working day of operation (not counted during build or downtime).
+  // At most one breakage per operating day, using the Poisson probability of at least one event.
   const pBreakPerDay = 1 - Math.exp(-p.breaksPerYear / p.workdaysPerYear);
   const pRetirePerDay = 1 - Math.pow(1 - p.pRetiredPerYear, 1 / p.workdaysPerYear);
   const upkeepPerDay = (p.upkeepHoursPerMonth * 12) / p.workdaysPerYear;
@@ -105,7 +133,7 @@ export function simulateOne(p, rng) {
 
   let cum = 0;
   let buildLeft = spendHours;
-  let live = false;
+  let live = spendHours === 0 && ships;
   // buildHoursPerDay <= 0 means "built instantly before day 1" (the xkcd assumption).
   if (!(p.buildHoursPerDay > 0)) {
     cum = -spendHours;
@@ -114,7 +142,7 @@ export function simulateOne(p, rng) {
   }
   let alive = true;      // false once retired
   let down = 0;          // remaining downtime days
-  let breakEvenDay = null;
+  let breakEvenDay = live && spendHours === 0 ? 0 : null;
   let retiredDay = null;
   let breaks = 0;
 
@@ -148,7 +176,7 @@ export function simulateOne(p, rng) {
     // Break-even = first working day (counted from the start of the build) where net time is >= 0.
     if (breakEvenDay === null && live && cum >= -1e-9) breakEvenDay = d + 1;
   }
-  return { series, breakEvenDay, shipped: ships, retiredDay, breaks };
+  return { series, breakEvenDay, shipped: live, willShip: ships, abandoned: !ships && buildLeft <= 1e-9, building: buildLeft > 1e-9, retiredDay, breaks };
 }
 
 // ---------- Many futures ----------
@@ -162,7 +190,7 @@ function quantile(sorted, q) {
 }
 
 export function simulate(params = {}) {
-  const p = { ...DEFAULTS, ...params };
+  const p = validateParams({ ...DEFAULTS, ...params });
   const rng = mulberry32(p.seed);
   const N = Math.round(p.horizonYears * p.workdaysPerYear);
   const step = Math.max(1, Math.round(N / 150)); // keep ~150 points for the fan chart
@@ -176,6 +204,9 @@ export function simulate(params = {}) {
   let endProfitable = 0;
   let reachedButEndedNegative = 0;
   let shipped = 0;
+  let willShip = 0;
+  let abandoned = 0;
+  let building = 0;
   let retired = 0;
   let totalBreaks = 0;
 
@@ -187,6 +218,9 @@ export function simulate(params = {}) {
     if (res.series[N - 1] > 0) endProfitable++;
     if (res.breakEvenDay !== null && res.series[N - 1] < 0) reachedButEndedNegative++;
     if (res.shipped) shipped++;
+    if (res.willShip) willShip++;
+    if (res.abandoned) abandoned++;
+    if (res.building) building++;
     if (res.retiredDay !== null) retired++;
     totalBreaks += res.breaks;
   }
@@ -208,7 +242,10 @@ export function simulate(params = {}) {
     // Conditional on reaching break-even; NaN when no run does (show "-" in the UI).
     breakEvenDays: { p10: quantile(beSorted, 0.1), p50: quantile(beSorted, 0.5), p90: quantile(beSorted, 0.9) },
     netHoursAtHorizon: { p10: quantile(finalSorted, 0.1), p50: quantile(finalSorted, 0.5), p90: quantile(finalSorted, 0.9) },
-    pShipped: shipped / p.runs,
+    pShipped: shipped / p.runs, // reached go-live within horizon, even if later retired
+    pWillShip: willShip / p.runs, // sampled eventual success
+    pAbandoned: abandoned / p.runs,
+    pStillBuilding: building / p.runs,
     pRetiredInHorizon: retired / p.runs,
     meanBreaks: totalBreaks / p.runs,
     fan,
@@ -216,7 +253,7 @@ export function simulate(params = {}) {
 }
 
 // ---------- Where the gap comes from ----------
-// Splits "naive vs realistic median break-even" into the build calendar and the risks.
+// Compares three scenarios; differences are descriptive, not causal attributions.
 
 export function gapBreakdown(params = {}) {
   const p = { ...DEFAULTS, ...params };
@@ -233,9 +270,12 @@ export function gapBreakdown(params = {}) {
 // Smallest runsPerDay that reaches a target chance of breaking even (bisection; same seed = common random numbers).
 
 export function minRunsPerDayFor(target, params = {}, { lo = 0.01, hi = 1000, runs = 2000, iters = 25 } = {}) {
-  const base = { ...DEFAULTS, ...params, runs };
+  const base = validateParams({ ...DEFAULTS, ...params, runs });
+  if (!Number.isFinite(target) || target < 0 || target > 1 || !(lo > 0 && hi >= lo)) throw new RangeError("Invalid inverse search bounds or target.");
+  if (target > 1 - base.pNeverShips) return null;
   const ok = (x) => simulate({ ...base, runsPerDay: x }).pBreakEven >= target;
-  if (!ok(hi)) return null; // unreachable, e.g. target above 1 - pNeverShips
+  if (!ok(hi)) return null; // not reached within the search range
+  if (ok(lo)) return lo;
   for (let i = 0; i < iters; i++) {
     const mid = Math.sqrt(lo * hi); // geometric bisection: frequency spans orders of magnitude
     if (ok(mid)) hi = mid; else lo = mid;

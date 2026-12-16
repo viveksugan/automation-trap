@@ -1,4 +1,4 @@
-import { DEFAULTS } from "./engine.js";
+import { DEFAULTS, validateParams } from "./engine.js";
 import { PRESETS } from "./presets.js";
 
 // [key, label, min, max, isPercent]
@@ -47,31 +47,33 @@ const num = (x) => Number(x.toPrecision(3)).toLocaleString("en");
 
 $("fields").innerHTML = Object.entries(FIELDS).map(([group, fields]) =>
   `<fieldset><legend>${group}</legend>${fields.map(([key, label, min, max]) =>
-    `<label for="${key}">${label}<input id="${key}" type="number" min="${min}" max="${max}" step="any" required></label>`).join("")}</fieldset>`).join("");
+    `<label for="${key}">${label}<input id="${key}" type="number" min="${min}" max="${max}" step="${["runs", "seed", "workdaysPerYear", "downtimeDays"].includes(key) ? "1" : "any"}" required></label>`).join("")}</fieldset>`).join("");
 
 function setInputs(values) {
-  for (const [key, , , , isPct] of ALL) $(key).value = Number((values[key] * (isPct ? 100 : 1)).toPrecision(4));
+  for (const [key, , , , isPct] of ALL) $(key).value = ["runs", "seed", "workdaysPerYear", "downtimeDays"].includes(key) ? values[key] : Number((values[key] * (isPct ? 100 : 1)).toPrecision(4));
 }
 
 let preset = "Personal script";
 // Keep exact preset values (e.g. 12/220 runs per day) until the field is edited.
 let params = { ...DEFAULTS };
+const dirty = new Set();
+let timer;
 
 for (const name of Object.keys(PRESETS)) {
   const b = document.createElement("button");
   b.type = "button";
   b.textContent = name;
-  b.onclick = () => { preset = name; params = { ...DEFAULTS, ...PRESETS[name] }; setInputs(params); markPreset(); run(); };
+  b.onclick = () => { clearTimeout(timer); dirty.clear(); $("error").textContent = ""; preset = name; params = { ...DEFAULTS, ...PRESETS[name] }; setInputs(params); markPreset(); run(); };
   $("presets").append(b);
 }
 function markPreset() {
   for (const b of $("presets").children) b.setAttribute("aria-pressed", String(b.textContent === preset));
 }
 
-let timer;
 $("form").addEventListener("input", (e) => {
   const field = ALL.find((f) => f[0] === e.target.id);
   if (!field) return;
+  dirty.add(field[0]);
   preset = null;
   markPreset();
   clearTimeout(timer);
@@ -79,9 +81,15 @@ $("form").addEventListener("input", (e) => {
     const bad = ALL.find(([key]) => !$(key).validity.valid);
     $("error").textContent = bad ? `Check "${bad[1]}": enter a number from ${bad[2]} to ${bad[3]}. Results show the last valid inputs.` : "";
     if (bad) return;
-    const [key, , , , isPct] = field;
-    params[key] = Number($(key).value) / (isPct ? 100 : 1);
-    if (key === "runs" || key === "seed") params[key] = Math.round(params[key]);
+    const candidate = { ...params };
+    for (const key of dirty) {
+      const field = ALL.find((f) => f[0] === key);
+      candidate[key] = Number($(key).value) / (field[4] ? 100 : 1);
+    }
+    try { validateParams(candidate); }
+    catch (err) { $("error").textContent = err.message + " Results show the last valid inputs."; return; }
+    params = candidate;
+    dirty.clear();
     run();
   }, 350);
 });
@@ -101,7 +109,7 @@ function run() {
   $("gap").textContent = "Calculating…";
   $("tornado").textContent = "Calculating…";
   $("tornadoTable").textContent = "";
-  worker.onerror = () => { $("error").textContent = "The simulation failed to run. Try reloading the page."; };
+  worker.onerror = () => { $("results").classList.remove("busy"); $("error").textContent = "The simulation failed to run. Try reloading the page."; };
   worker.onmessage = ({ data }) => {
     if (data.type === "main") { main = data.result; $("results").classList.remove("busy"); tiles(); fan(); }
     if (data.type === "gap") gap(data.result);
@@ -114,18 +122,18 @@ function run() {
 function tiles() {
   const r = main, p = r.params, net = r.netHoursAtHorizon;
   const tile = (label, value, note) => `<div class="tile">${label}<b>${value}</b><span class="muted">${note}</span></div>`;
-  const euro = p.hourlyCost > 0 ? `Median capacity value about €${Math.round(net.p50 * p.hourlyCost).toLocaleString("en")} (not cash)` : "Time only";
+  const euro = p.hourlyCost > 0 ? `Median net capacity value about €${Math.round(net.p50 * p.hourlyCost).toLocaleString("en")} (not cash)` : "Time only";
   $("tiles").innerHTML =
     tile("Chance of breaking even", pct(r.pBreakEven), `within ${p.horizonYears} years; ${pct(r.pEndProfitable)} end ahead`) +
     tile("Median break-even", days(r.breakEvenDays.p50), `working days, among those that do; naive answer: ${days(r.naiveBreakEvenDays)}`) +
-    tile("Net hours at the end", hours(net.p50), `1 in 10 below ${hours(net.p10)}, 1 in 10 above ${hours(net.p90)}. ${euro}`) +
-    tile("Runs a day for an 80% chance", need === undefined ? "…" : need === null ? "Unreachable" : num(need), `you have ${num(p.runsPerDay)}`);
+    tile("Net staff-hour equivalents at the end", hours(net.p50), `1 in 10 below ${hours(net.p10)}, 1 in 10 above ${hours(net.p90)}. ${euro}`) +
+    tile("Runs a day for an 80% chance", need === undefined ? "…" : need === null ? "Target not reached" : num(need), `you have ${num(p.runsPerDay)}; search up to 1,000/day`);
 }
 
 function gap(g) {
   $("gap").textContent = !Number.isFinite(g.full) || !Number.isFinite(g.calendarOnly)
     ? `The naive answer is ${days(g.naive)}. No break-even within the horizon, so the gap cannot be split.`
-    : `The naive answer is ${days(g.naive)}. Building at a limited number of hours a day adds ${days(g.fromCalendar)}. The risks ${g.fromRisk >= 0 ? "add another" : "change it by"} ${days(g.fromRisk)}, giving a median of ${days(g.full)}.`;
+    : `Naive: ${days(g.naive)}. With build scheduling alone: ${days(g.calendarOnly)}. With all assumptions: ${days(g.full)} (median among futures that reach break-even). These are scenario comparisons, not causal contributions.`;
 }
 
 // ---------- Charts ----------
@@ -171,7 +179,7 @@ function fan() {
   s += `<rect class="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/>`;
 
   const box = $("fan");
-  box.innerHTML = svg(H, s, "Cumulative net hours over time: median with the 10th to 90th percentile range");
+  box.innerHTML = svg(H, s, "Cumulative net staff-hour equivalents over time: median with the 10th to 90th percentile range");
   const cross = box.querySelector(".cross"), hit = box.querySelector(".hit");
   hit.onpointermove = (e) => {
     const rect = box.querySelector("svg").getBoundingClientRect();

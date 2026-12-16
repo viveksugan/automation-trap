@@ -120,4 +120,37 @@ test("inverse question: minimum runs per day meets the target, and a bit less do
   assert.equal(minRunsPerDayFor(0.95, { pNeverShips: 0.1 }), null); // capped by the 10% that never ship
 });
 
+test("zero build effort goes live on day zero", () => {
+  const r = simulate({ ...NO_RISK, buildBestHours: 0, buildP90Hours: 0, buildHoursPerDay: 2 });
+  assert.equal(r.pShipped, 1);
+  assert.equal(r.pBreakEven, 1);
+  assert.equal(r.breakEvenDays.p50, 0);
+  assert.ok(r.netHoursAtHorizon.p50 > 0);
+});
+
+test("incomplete builds are not counted as shipped", () => {
+  const r = simulate({ ...NO_RISK, horizonYears: 1, buildBestHours: 1000, buildP90Hours: 1000, buildHoursPerDay: 1 });
+  assert.equal(r.pShipped, 0);
+  assert.equal(r.pWillShip, 1);
+  assert.equal(r.pStillBuilding, 1);
+  assert.equal(r.pAbandoned, 0);
+});
+
+test("abandoned projects are distinct from still-building projects", () => {
+  const r = simulate({ ...NO_RISK, pNeverShips: 1 });
+  assert.equal(r.pShipped, 0);
+  assert.equal(r.pAbandoned, 1);
+  assert.equal(r.pStillBuilding, 0);
+});
+
+test("invalid inputs and silent loss of running costs are rejected", () => {
+  for (const p of [{hourlyCost: 0, runningCostPerYear: 1}, {runs: 0}, {seed: 1.5},
+    {exceptionRate: 1.1}, {horizonYears: 0}, {buildP90Hours: 20}, {fixBestHours: 0},
+    {runsPerDay: NaN}, {workdaysPerYear: 0}]) assert.throws(() => simulate(p), RangeError);
+});
+
+test("inverse search returns its lower bound when it already meets the target", () => {
+  assert.equal(minRunsPerDayFor(0, NO_RISK, {lo: 0.1, hi: 1, runs: 10}), 0.1);
+});
+
 console.log(`\n${n} tests passed\n`);
