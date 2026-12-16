@@ -1,0 +1,14 @@
+{
+  "name": "automation-trap",
+  "version": "0.1.0",
+  "description": "A Monte Carlo look at whether an automation really pays back the time put into it.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node engine.test.js",
+    "presets": "node print-presets.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
