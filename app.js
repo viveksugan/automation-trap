@@ -154,8 +154,8 @@ function showTip(box, x, y, html) {
   const tip = box.querySelector(".tip");
   tip.innerHTML = html;
   tip.style.display = "block";
-  tip.style.left = `${Math.max(0, Math.min(x + 12, box.clientWidth - tip.offsetWidth))}px`;
-  tip.style.top = `${y + 12}px`;
+  tip.style.left = `${box.scrollLeft + Math.max(0, Math.min(x + 12, box.clientWidth - tip.offsetWidth))}px`;
+  tip.style.top = `${box.scrollTop + y + 12}px`;
 }
 
 function fan() {
@@ -190,7 +190,8 @@ function fan() {
     cross.querySelector("line").setAttribute("x2", x(d.day));
     cross.querySelector("circle").setAttribute("cx", x(d.day));
     cross.querySelector("circle").setAttribute("cy", y(d.p50));
-    showTip(box, e.clientX - rect.left, e.clientY - rect.top, `<b>Day ${d.day}</b><br>P90: ${hours(d.p90)}<br>Median: ${hours(d.p50)}<br>P10: ${hours(d.p10)}`);
+    const boxRect = box.getBoundingClientRect();
+    showTip(box, e.clientX - boxRect.left, e.clientY - boxRect.top, `<b>Day ${d.day}</b><br>P90: ${hours(d.p90)}<br>Median: ${hours(d.p50)}<br>P10: ${hours(d.p10)}`);
   };
   hit.onpointerleave = () => { cross.style.display = "none"; box.querySelector(".tip").style.display = "none"; };
 

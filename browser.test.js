@@ -57,7 +57,10 @@ try {
   }
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
     "mobile page must not horizontally overflow, including expanded data tables");
-  console.log("PASS mobile layout with expanded data tables");
+  assert.ok(await page.locator("#fan").evaluate(el => el.scrollWidth > el.clientWidth), "mobile chart should remain readable and scroll within its container");
+  await page.setViewportSize({ width: 320, height: 720 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "320px layout must fit");
+  console.log("PASS mobile layout at 375px and 320px with expanded data tables");
   assert.deepEqual(errors, [], "no uncaught browser errors");
   console.log("PASS no uncaught browser errors");
 } finally {
