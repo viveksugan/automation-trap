@@ -6,7 +6,7 @@ How likely is it that an automation ever pays back the time put into it, and whe
 
 The usual answer is one confident number: build time divided by time saved per day. The Automation Trap runs thousands of possible futures instead, with build overruns, exceptions, breakages, downtime and early retirement included, and reports a probability and a spread of outcomes.
 
-> **Status:** the simulation engine and its tests are done. The interactive page (static, runs entirely in the browser) is in progress.
+> Run `npm start` for the interactive page. It runs entirely in your browser.
 
 ## The headline example
 
@@ -52,6 +52,7 @@ Hours saved are reclaimed capacity, not cash. The optional euro view converts th
 Requires Node.js 18 or later. No dependencies.
 
 ```sh
+npm start         # interactive page at http://localhost:5173
 npm test          # 18 tests
 npm run presets   # results for the four presets
 ```

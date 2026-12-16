@@ -5,6 +5,7 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
+    "start": "node serve.js",
     "test": "node engine.test.js",
     "presets": "node print-presets.js"
   },
